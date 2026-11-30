@@ -23,6 +23,14 @@ LASS (Location Aware Sensing System) 是中研院主導的 PM2.5 微型感測開
 擴充：環境部微型感測物聯網 (10k+ 點) 原走 Civil IoT SensorThings API，
 目前端點 sta.ci.taiwan.gov.tw 無法從公網連線；待確認後可加入 fetch_moenv_iot()
 走同一 source='moenv_iot' 寫入同一張表。
+
+上游凍結守門（COL-MICRO-1）：LASS 自 2026-09-01 16:25 UTC 起整份 last-all-*.json 停在同一版
+（HTTP 仍回 200、Last-Modified 不變），collector 每 5 分鐘把同一批舊讀值當新的一輪寫進 DB，
+前端 RPC 以 collected_at 取最近 15 分鐘，三個月前的讀值被當成即時顯示。
+現在整份資料最新的 timestamp 比現在舊超過 AIR_QUALITY_MICROSENSORS_MAX_AGE_MIN 分鐘就不寫 DB
+（data 回空陣列），結果帶 upstream_stale 與 _upstream_max_at：執行收據記下上游時間，
+停更告警（tasks/staleness_watch）因為不再有寫入而照常發出。
+判斷只看本輪抓到的資料與現在時間，不靠記憶體狀態（重啟後不會先寫一批舊資料）。
 """
 
 from datetime import datetime, timezone, timedelta
@@ -32,6 +40,7 @@ import requests
 
 import config
 from collectors.base import BaseCollector
+from storage.run_receipt import max_upstream
 
 TAIPEI_TZ = timezone(timedelta(hours=8))
 
@@ -54,6 +63,7 @@ class AirQualityMicroSensorCollector(BaseCollector):
     def __init__(self):
         super().__init__()
         self.outlier_pm25 = config.AIR_QUALITY_MICROSENSORS_PM25_OUTLIER
+        self.max_age_min = config.AIR_QUALITY_MICROSENSORS_MAX_AGE_MIN
         self._session = requests.Session()
         self._session.headers.update({
             "User-Agent": "GIS-DataCollectors/1.0 (air-quality-microsensors)",
@@ -97,8 +107,8 @@ class AirQualityMicroSensorCollector(BaseCollector):
             "observed_at": rec.get("timestamp"),
         }
 
-    def collect(self) -> dict:
-        fetch_time = datetime.now(TAIPEI_TZ)
+    def collect(self, now: Optional[datetime] = None) -> dict:
+        fetch_time = now or datetime.now(TAIPEI_TZ)
         raw = self._fetch_lass()
 
         records: list[dict] = []
@@ -106,6 +116,10 @@ class AirQualityMicroSensorCollector(BaseCollector):
             n = self._normalize(r)
             if n is not None and n.get("device_id"):
                 records.append(n)
+
+        guard = self._freshness_guard(records, len(raw), fetch_time)
+        if guard is not None:
+            return guard
 
         pm25_vals = [r["pm25"] for r in records if r["pm25"] is not None]
         area_stats: dict[str, int] = {}
@@ -118,10 +132,38 @@ class AirQualityMicroSensorCollector(BaseCollector):
             print(f"[{self.name}]     PM25 min={min(pm25_vals):.1f} "
                   f"max={max(pm25_vals):.1f}")
 
-        return {
+        result = {
             "fetch_time": fetch_time.isoformat(),
             "total_sensors": len(records),
             "raw_count": len(raw),
             "by_area": {a: n for a, n in sorted(area_stats.items(), key=lambda x: -x[1])[:8]},
+            "upstream_stale": False,
             "data": records,
         }
+        newest = max_upstream((r["observed_at"] for r in records), now=fetch_time)
+        if newest is not None:
+            result["_upstream_max_at"] = newest.isoformat()
+        return result
+
+    def _freshness_guard(self, records: list[dict], raw_count: int, now: datetime) -> Optional[dict]:
+        """上游凍結或時間欄壞掉時回傳不寫 DB 的結果；正常回 None。"""
+        if not records:
+            return None  # 0 點照舊（寫 0 筆＋成功心跳）
+        newest = max_upstream((r.get("observed_at") for r in records), now=now)
+        base = {
+            "fetch_time": now.isoformat(),
+            "total_sensors": 0,
+            "raw_count": raw_count,
+            "data": [],
+        }
+        if newest is None:
+            print(f"[{self.name}]   ✗ {len(records)} 點的 timestamp 都無法解析")
+            return {**base, "_parse": False,
+                    "_collector_error": f"{self.name}: timestamp 無法解析（{len(records)} 點）"}
+        age_min = (now - newest).total_seconds() / 60
+        if age_min <= self.max_age_min:
+            return None
+        print(f"[{self.name}]   ⏸ 上游凍結：最新觀測 {newest.isoformat()}，"
+              f"已 {age_min / 60:.1f} 小時沒前進（門檻 {self.max_age_min} 分），本輪不寫 DB")
+        return {**base, "upstream_stale": True, "upstream_age_min": round(age_min),
+                "_upstream_max_at": newest.isoformat()}

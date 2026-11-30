@@ -818,6 +818,8 @@ METOFFICE_OBS_DISCOVERY_PER_RUN = int(os.getenv('METOFFICE_OBS_DISCOVERY_PER_RUN
 METOFFICE_OBS_RESCAN_PER_WEEK = int(os.getenv('METOFFICE_OBS_RESCAN_PER_WEEK', '30'))      # 首次掃描完後每週重掃點數
 METOFFICE_OBS_MIN_INTERVAL_SEC = float(os.getenv('METOFFICE_OBS_MIN_INTERVAL_SEC', '1.0'))
 AIR_QUALITY_MICROSENSORS_PM25_OUTLIER = float(os.getenv('AIR_QUALITY_MICROSENSORS_PM25_OUTLIER', '500'))  # μg/m³ 超過此值視為異常
+# 上游整份資料最新觀測時間比現在舊超過這麼多分鐘 → 視為上游凍結，不寫 DB（COL-MICRO-1：LASS 2026-09-01 起凍結仍回 200）
+AIR_QUALITY_MICROSENSORS_MAX_AGE_MIN = int(os.getenv('AIR_QUALITY_MICROSENSORS_MAX_AGE_MIN', '60'))
 
 # 垃圾車 GPS — 城市清單與 quiet hours
 # 已驗證可打的 3 個城市：Kaohsiung / NewTaipei / Tainan（台北無公開 GPS API）
