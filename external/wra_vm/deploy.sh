@@ -26,6 +26,7 @@ REPO_FILES=(
   storage/db.py
   storage/supabase_writer.py
   storage/supabase_tables.py
+  storage/current_upsert.py
   storage/marine_write.py
   storage/run_receipt.py
   storage/bulk.py

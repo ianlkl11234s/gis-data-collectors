@@ -29,6 +29,7 @@ from storage.bulk import execute_json, execute_values  # 固定形狀批次寫�
 
 import config
 from storage.db import SupabaseConnectionPool, PoolBorrowTimeout, PoolBreakerOpen
+from storage.current_upsert import build_current_upsert_sql
 from storage.supabase_tables import TABLE_MAP
 from storage import marine_write
 from storage import run_receipt
@@ -3019,11 +3020,13 @@ class SupabaseWriter:
                 current_cols = table_config.get('current_columns', columns)
                 key = table_config['current_key']
                 key_idx = current_cols.index(key) if key in current_cols else 0
-                update_cols = [c for c in current_cols if c != key]
-                update_set = ','.join(f'{c}=EXCLUDED.{c}' for c in update_cols)
-                if table_config.get('current_touch_updated_at'):
-                    update_set += ',updated_at=now()'
-                col_names = ','.join(current_cols)
+                skip_cfg = table_config.get('current_skip_unchanged')
+                current_sql = build_current_upsert_sql(
+                    table_config['current'], current_cols, key,
+                    touch_updated_at=bool(table_config.get('current_touch_updated_at')),
+                    skip_unchanged=skip_cfg,
+                    prune_by=table_config.get('current_prune_by'),
+                )
 
                 # 去重：同一 key 只保留最後出現的那筆
                 seen = {}
@@ -3034,8 +3037,16 @@ class SupabaseWriter:
                 current_values = list(seen.values())
 
                 if current_values:
-                    sql = f"INSERT INTO {table_config['current']} ({col_names}) VALUES %s ON CONFLICT ({key}) DO UPDATE SET {update_set}"
-                    execute_values(cur, sql, current_values, page_size=1000)
+                    if skip_cfg:
+                        # 沒變的列不寫：RETURNING 回傳實際寫入的列。收集量統計（record_count／
+                        # mark_write／收據）仍用「收到」的筆數，這裡只記 log，兩者分開。
+                        written = execute_values(cur, current_sql, current_values, page_size=1000, fetch=True)
+                        logger.info(
+                            f"[{collector_name}] current 沒變不寫：收到 {len(current_values)} 列／"
+                            f"實際寫入 {len(written) if isinstance(written, list) else '?'} 列"
+                        )
+                    else:
+                        execute_values(cur, current_sql, current_values, page_size=1000)
 
                 # 清除 stale rows：本批次沒 upsert 到、欄位值 < 本次 timestamp 的 row
                 # （同 transaction 內 DELETE，讀端不會看到空表）
@@ -3676,8 +3687,17 @@ class SupabaseWriter:
                     values = [tuple(r.get(c) for c in cols) for r in sections]
                     execute_values(cur, f"INSERT INTO live.freeway_sections ({','.join(cols)}) VALUES %s", values, page_size=1000)
                     # current 表
-                    update_set = ','.join(f'{c}=EXCLUDED.{c}' for c in cols if c != 'section_id')
-                    execute_values(cur, f"INSERT INTO live.freeway_sections_current ({','.join(cols)}) VALUES %s ON CONFLICT (section_id) DO UPDATE SET {update_set}", values, page_size=1000)
+                    skip_cfg = TABLE_MAP['freeway_vd'].get('current_skip_unchanged')
+                    current_sql = build_current_upsert_sql(
+                        'live.freeway_sections_current', cols, 'section_id', skip_unchanged=skip_cfg)
+                    if skip_cfg:
+                        written = execute_values(cur, current_sql, values, page_size=1000, fetch=True)
+                        logger.info(
+                            f"[freeway_vd] current 沒變不寫：收到 {len(values)} 列／"
+                            f"實際寫入 {len(written) if isinstance(written, list) else '?'} 列"
+                        )
+                    else:
+                        execute_values(cur, current_sql, values, page_size=1000)
 
                 if vds:
                     cols = ['vd_id', 'total_volume', 'avg_speed', 'avg_occupancy', 'volume_small_car', 'volume_large_car', 'volume_trailer', 'lane_count', 'status', 'collected_at']

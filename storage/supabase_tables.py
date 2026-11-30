@@ -15,6 +15,9 @@ SupabaseWriter class 拆出，讓 writer 專注在寫入邏輯、設定集中管
 - current_prune_by: 寫完 current 後刪掉該欄位 < 本批次 ts 的 stale rows
 - is_reference: True 代表 collector 走自訂的 reference 寫入流程（不用此 map）
 - is_multi_table: True 代表 collector 有特殊多表寫入邏輯（由 writer 內 _write_multi_table 處理）
+- current_skip_unchanged: 選填 dict。current 表 upsert「資料值沒變就不寫」（逐表 opt-in，缺省＝每輪全量寫）。
+  設定項與安全條件見 storage/current_upsert.py 檔頭；逐表讀者盤點見 gis-agent-system
+  projects/2026-11-30-db-stability/C1-reader-inventory.md。只有確認沒有讀者依賴「列的時間戳」才能開。
 - upstream_time_col: 選填。上游資料本身的時間欄（不是收集時間）；writer 取本輪最大值放進執行收據的
   upstream_max_at（gis-platform mig 558），pulse-data 用它分辨「有跑但沒新資料」。沒填＝未知
 """
@@ -27,18 +30,21 @@ TABLE_MAP = {
         'current': 'live.youbike_current',
         'current_key': 'station_uid',
         'columns': ['station_uid', 'city', 'available_rent', 'available_return', 'total', 'collected_at'],
+        'current_skip_unchanged': {'cadence_min': 10, 'slots': 3, 'max_age_min': 60},
     },
     'bus': {
         'history': 'live.bus_positions',
         'current': 'live.bus_current',
         'current_key': 'plate_numb',
         'columns': ['plate_numb', 'route_uid', 'route_name', 'direction', 'bus_lat', 'bus_lng', 'speed', 'city', 'collected_at'],
+        'current_skip_unchanged': {'cadence_min': 2, 'slots': 4, 'max_age_min': 30},
     },
     'bus_intercity': {
         'history': 'live.bus_intercity_positions',
         'current': 'live.bus_intercity_current',
         'current_key': 'plate_numb',
         'columns': ['plate_numb', 'route_uid', 'route_name', 'direction', 'bus_lat', 'bus_lng', 'speed', 'city', 'collected_at'],
+        'current_skip_unchanged': {'cadence_min': 2, 'slots': 4, 'max_age_min': 30},
     },
     'weather': {
         'history': 'live.weather_observations',
@@ -76,6 +82,8 @@ TABLE_MAP = {
             'full_status', 'service_status', 'charge_status',
             'space_types', 'data_collect_time', 'collected_at',
         ],
+        # data_collect_time 是上游時間，RPC get_parking_segments_current 不讀 → 不參與比較
+        'current_skip_unchanged': {'ignore_cols': ['data_collect_time'], 'cadence_min': 15, 'slots': 3, 'max_age_min': 90},
     },
     'road_congestion': {
         # 省道+市區即時路況統一表（source/city 分流）
@@ -91,6 +99,9 @@ TABLE_MAP = {
         # 或該 section_uid 首次出現才寫 history；current 仍每輪全量 upsert。
         # 見 _write_to_db 的通用 dedup 邏輯（比照 road_event_live 的 content-diff 作法）。
         'history_dedup_cols': ['congestion_level', 'travel_speed', 'travel_time'],
+        # current 沒變不寫：讀者只有 refresh_road_congestion_daily 的 section 清單（不讀時間欄）
+        # 與表層級 max(collected_at) 監控（輪替槽維持）。data_collect_time 沒有讀者 → 不比較。
+        'current_skip_unchanged': {'ignore_cols': ['data_collect_time'], 'cadence_min': 5, 'slots': 4, 'max_age_min': 60},
     },
     'parking_offstreet': {
         # OffStreet 路外場館（新 collector parking_offstreet.py，City/SA/Tourism 3 變體）
@@ -104,6 +115,7 @@ TABLE_MAP = {
             'full_status', 'service_status', 'charge_status',
             'space_types', 'data_collect_time', 'collected_at',
         ],
+        'current_skip_unchanged': {'ignore_cols': ['data_collect_time'], 'cadence_min': 15, 'slots': 3, 'max_age_min': 90},
     },
     'ship_ais': {
         'history': 'live.ship_positions',
@@ -111,6 +123,9 @@ TABLE_MAP = {
         'current_key': 'mmsi',
         'columns': ['mmsi', 'ship_name', 'ship_type', 'lat', 'lng', 'speed', 'heading', 'collected_at', 'geom'],
         'current_columns': ['mmsi', 'ship_name', 'ship_type', 'lat', 'lng', 'speed', 'heading', 'collected_at', 'geom'],
+        # geom 由 lat/lng 衍生 → 比 lat/lng。max_age 遠小於 cleanup-ship-current 的 7 天門檻。
+        # 實際在 HiCloud VM 跑的是 external/ship_ais_vm（以 SHIP_CURRENT_SKIP_UNCHANGED=1 開啟，預設關）。
+        'current_skip_unchanged': {'ignore_cols': ['geom'], 'cadence_min': 10, 'slots': 6, 'max_age_min': 180},
     },
     'gfw_vessel_presence': {
         # GFW run ledger + daily presence snapshots + vessel current are one atomic unit.
@@ -200,6 +215,9 @@ TABLE_MAP = {
     },
     'freeway_vd': {
         'is_multi_table': True,  # 特殊處理：sections + vd 分兩張表
+        # 只作用於 live.freeway_sections_current（supabase_writer._write_multi_table）；
+        # 讀者只 JOIN 取路段名稱／幾何，不讀時間欄。
+        'current_skip_unchanged': {'cadence_min': 10, 'slots': 3, 'max_age_min': 90},
     },
     'satellite': {
         'history': 'live.satellite_positions',

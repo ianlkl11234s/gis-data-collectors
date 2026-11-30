@@ -64,7 +64,7 @@ def writer_with_mock_pool(monkeypatch, tmp_path):
     # 改成 no-op，測試重點不是 SQL 細節而是借/還 conn 行為
     monkeypatch.setattr(
         'storage.supabase_writer.execute_values',
-        lambda cur, sql, values, page_size=100: None,
+        lambda cur, sql, values, page_size=100, fetch=False: None,
     )
 
     from storage.supabase_writer import SupabaseWriter
@@ -735,7 +735,7 @@ def _run_road_congestion_write(writer_with_mock_pool, monkeypatch, records, prev
 
     captured: dict = {}
 
-    def fake_execute_values(cur, sql, values, page_size=100, template=None):
+    def fake_execute_values(cur, sql, values, page_size=100, template=None, fetch=False):
         if 'road_sections_live' in sql:
             captured['history'] = values
         elif 'road_sections_current' in sql:
@@ -902,7 +902,7 @@ def test_road_congestion_other_tables_unaffected(writer_with_mock_pool, monkeypa
     captured = []
     monkeypatch.setattr(
         'storage.supabase_writer.execute_values',
-        lambda cur, sql, values, page_size=100, template=None: captured.append((sql, values)),
+        lambda cur, sql, values, page_size=100, template=None, fetch=False: captured.append((sql, values)),
     )
     conn = MagicMock()
     cursor = MagicMock()
