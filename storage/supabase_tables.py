@@ -312,6 +312,7 @@ TABLE_MAP = {
             'pm25', 'pm10', 'pm1', 'temperature', 'humidity',
             'observed_at', 'collected_at', 'geom',
         ],
+        'upstream_time_col': 'observed_at',  # 執行收據：感測器觀測時間（上游凍結時才看得出來）
     },
     'water_reservoir': {
         'history': 'live.reservoir_status',
