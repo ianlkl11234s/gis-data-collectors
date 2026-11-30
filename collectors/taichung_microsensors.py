@@ -14,7 +14,7 @@
     PM2.5 / Temp / Hum   PM2.5（μg/m³）／溫度／濕度
     Time                 觀測時間，無時區（2026-11-30T13:59:44）→ 台灣時間
 
-沒有 PM10／PM1：寫 NULL，不填 0。
+沒有 PM10／PM1：寫 NULL，不填 0。沒有溫濕度元件的機器上游填 Temp=0／Hum=0，視為缺值（見 _normalize）。
 
 寫入: live.micro_sensor_readings，source='taichung'（與 air_quality_microsensors 同表、同 writer transform）。
 Time 在這裡就補上 +08:00 再交給 writer：naive 字串直接進 timestamptz 會依 DB session 時區解讀。
@@ -90,6 +90,15 @@ class TaichungMicroSensorCollector(AirQualityMicroSensorCollector):
         if pm25 is not None and pm25 > self.outlier_pm25:
             return None  # 離群點剔除
 
+        temperature = _flt(rec.get("Temp"))
+        humidity = _flt(rec.get("Hum"))
+        # 沒有溫濕度元件的機器上游填 0（2026-11-30 實測 135 點 Hum=0，其中 30 點 Temp 也是 0）：
+        # 相對濕度 0% 在臺中不可能 → 當缺值；Temp 0 只有在 Hum 也是 0 時才當缺值。
+        if humidity == 0:
+            humidity = None
+            if temperature == 0:
+                temperature = None
+
         town = (rec.get("Town") or "").strip()
         return {
             "device_id": rec.get("Device") or rec.get("Id"),
@@ -102,7 +111,7 @@ class TaichungMicroSensorCollector(AirQualityMicroSensorCollector):
             "pm25": pm25,
             "pm10": None,   # 上游沒有 PM10／PM1
             "pm1": None,
-            "temperature": _flt(rec.get("Temp")),
-            "humidity": _flt(rec.get("Hum")),
+            "temperature": temperature,
+            "humidity": humidity,
             "observed_at": _taipei_iso(rec.get("Time")),
         }

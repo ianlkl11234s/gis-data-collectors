@@ -88,3 +88,13 @@ def test_missing_coordinates_and_outliers_are_skipped():
     result = _collector(feeds).collect(now=NOW)
 
     assert [r["device_id"] for r in result["data"]] == [FIXTURE[2]["Device"]]
+
+
+def test_zero_humidity_sentinel_becomes_null():
+    feeds = [dict(FIXTURE[0], Temp="0", Hum="0"), dict(FIXTURE[1], Hum="0"), FIXTURE[2]]
+    result = _collector(feeds).collect(now=NOW)
+    a, b, c = result["data"]
+
+    assert a["temperature"] is None and a["humidity"] is None   # 沒有溫濕度元件
+    assert b["temperature"] == float(FIXTURE[1]["Temp"]) and b["humidity"] is None
+    assert c["humidity"] == float(FIXTURE[2]["Hum"])
