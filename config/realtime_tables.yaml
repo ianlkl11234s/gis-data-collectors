@@ -83,7 +83,8 @@ tables:
 
   # ── 航空 ────────────────────────────────
   - {schema: live, table: flight_positions,          label: 航班位置, time_column: collected_at, owner_collector: flight_fr24_zone, expected_interval_min: 5, critical: false, notes: 多 collector 共用；flight_fr24（舊全域版）已停用，實際寫入者是 flight_fr24_zone（collector_status 同名列）}
-  # fare_offers：writer 是 openAB 的 habermas-hermes（Zeabur），2026-10-24 盤點已 SUSPENDED、使用者決定不搬
+  # fare_offers：2026-11-30 退役（FARE-1）——資料已在 S3 正本，表將由 gis-platform migration drop，drop 後可整條移除。
+  # 舊註記：writer 是 openAB 的 habermas-hermes（Zeabur），2026-10-24 盤點已 SUSPENDED、使用者決定不搬
   # （.gis-agent-system/projects/2026-10-zeabur-migration/README.md）→ 寫入端已停，不檢查停更。重新啟用時拿掉 enabled: false。
   - {schema: air_tickets, table: fare_offers,             label: 機票價格（外部機票雷達）, enabled: false, time_column: observed_at, owner_collector: air_ticket_radar, expected_interval_min: 2880, critical: false, notes: 外部 owner（不在本 repo；writer 在 openAB 的 Hermes 容器，見 openab-ops docs/11-air-ticket-radar-runbook.md）；每 48 小時掃描；private SSOT。2026-10-16 查最新 observed_at 停在 2026-09-08}
   # flight_trails — partitioned parent，本來就為空，NEVER 是預期。從清冊移除避免干擾顯示。

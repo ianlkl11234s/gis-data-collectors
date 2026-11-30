@@ -307,8 +307,10 @@ def test_weekly_table_not_due_is_skipped_without_upload():
 def test_manifest_adds_unbacked_schemas():
     static = set(MANIFEST["classification"]["static_schemas"])
     for s in ("intel", "tourism", "urban_open_space", "civic_facilities",
-              "agriculture", "air_tickets", "cross_refs"):
+              "agriculture", "cross_refs"):
         assert s in static
+    # air_tickets 2026-11-30 退役（FARE-1）
+    assert "air_tickets" not in static
 
 
 def test_auth_export_has_no_secrets():
