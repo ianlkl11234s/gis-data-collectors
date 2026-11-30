@@ -536,33 +536,35 @@ air_quality_microsensors:
 water_reservoir:
   label: 水庫水情
   enabled: true
-  deployment: pulse_host
+  deployment: hicloud_vm        # ⚠️ Taiwan IP required（水利署 F5 擋 pulse-host）
   expected_interval_min: 60
   supabase_tables: [live.reservoir_status]
   s3_prefixes:
     - {prefix: water_reservoir/archives/, expected_daily: false}
   critical: false
+  notes: 2026-11-30 起移到 HiCloud VM（external/wra_vm/，同一份主 repo 程式）：水利署 F5 自 2026-11-27 起對 pulse-host 回 Request Rejected（擋 IP），台灣 IP 正常；pulse-host 端 env 設 false。
 
 water_reservoir_daily_ops:
   label: 水庫每日營運
   enabled: true
-  deployment: pulse_host
+  deployment: hicloud_vm        # ⚠️ Taiwan IP required（水利署 F5 擋 pulse-host）
   expected_interval_min: 1440
   supabase_tables: [live.reservoir_daily_ops]
   s3_prefixes:
     - {prefix: water_reservoir_daily_ops/archives/, expected_daily: false}
   critical: false
-  notes: 官方 09:30 後更新，排程晚於資料源發布即可能延遲
+  notes: 官方 09:30 後更新，排程晚於資料源發布即可能延遲。2026-11-30 起移到 HiCloud VM（external/wra_vm/，同一份主 repo 程式）：水利署 F5 自 2026-11-27 起對 pulse-host 回 Request Rejected（擋 IP），台灣 IP 正常；pulse-host 端 env 設 false。
 
 river_water_level:
   label: 河川水位
   enabled: true
-  deployment: pulse_host
+  deployment: hicloud_vm        # ⚠️ Taiwan IP required（水利署 F5 擋 pulse-host）
   expected_interval_min: 10
   supabase_tables: [live.river_water_level]
   s3_prefixes:
     - {prefix: river_water_level/archives/, expected_daily: false}
   critical: false
+  notes: 2026-11-30 起移到 HiCloud VM（external/wra_vm/，同一份主 repo 程式）：水利署 F5 自 2026-11-27 起對 pulse-host 回 Request Rejected（擋 IP），台灣 IP 正常；pulse-host 端 env 設 false。
 
 rain_gauge_realtime:
   label: 雨量站
@@ -577,17 +579,18 @@ rain_gauge_realtime:
 groundwater_level:
   label: 地下水位
   enabled: true
-  deployment: pulse_host
+  deployment: hicloud_vm        # ⚠️ Taiwan IP required（水利署 F5 擋 pulse-host）
   expected_interval_min: 60
   supabase_tables: [live.groundwater_level_readings]
   s3_prefixes:
     - {prefix: groundwater_level/archives/, expected_daily: false}
   critical: false
+  notes: 2026-11-30 起移到 HiCloud VM（external/wra_vm/，同一份主 repo 程式）：水利署 F5 自 2026-11-27 起對 pulse-host 回 Request Rejected（擋 IP），台灣 IP 正常；pulse-host 端 env 設 false。
 
 wra_drought_alert:
   label: 旱災水情燈號
   enabled: true
-  deployment: pulse_host
+  deployment: hicloud_vm        # ⚠️ Taiwan IP required（水利署 F5 擋 pulse-host）
   # 事件驅動：上游不定期公告（實測 18 天未變屬常態，hash 未變即整批不寫）。
   # interval 比照 foursquare_poi 放寬 43200（B 層 max_time 視窗 90 天），
   # 用 collector 實際輪詢值 1440 會天天誤報跨層斷層。
@@ -596,7 +599,7 @@ wra_drought_alert:
   s3_prefixes:
     - {prefix: wra_drought_alert/archives/, expected_daily: false}
   critical: false
-  notes: 2026-07-08 依主站 env 校正 enabled；current 表列 realtime_tables（fetched_at），history 由 current 代監控（測試豁免）
+  notes: 2026-07-08 依主站 env 校正 enabled；current 表列 realtime_tables（fetched_at），history 由 current 代監控（測試豁免）。2026-11-30 起移到 HiCloud VM（external/wra_vm/，同一份主 repo 程式）：水利署 F5 自 2026-11-27 起對 pulse-host 回 Request Rejected（擋 IP），台灣 IP 正常；pulse-host 端 env 設 false。
 
 iot_wra:
   label: 水利署 IoT 感測

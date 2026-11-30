@@ -1,4 +1,5 @@
 """水情燈號 daily collector
+⚠️ Taiwan IP required, runs on external VM（external/wra_vm/，2026-11-30 起；水利署 F5 擋 pulse-host IP）。
 
 對應 topic-research/water-overview/kpi-data-status.md 行動 C1。
 

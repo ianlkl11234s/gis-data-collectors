@@ -422,12 +422,12 @@ _COLLECTOR_TOGGLES = (
     ('AIR_QUALITY_IMAGERY',          False, 60),
     ('AIR_QUALITY',                  False, 60),
     ('AIR_QUALITY_MICROSENSORS',     False, 5),
-    ('WATER_RESERVOIR',              False, 60),
-    ('RIVER_WATER_LEVEL',            False, 10),
+    ('WATER_RESERVOIR',              False, 60),   # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；水庫水情＋基本資料
+    ('RIVER_WATER_LEVEL',            False, 10),   # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；河川水位
     ('RAIN_GAUGE_REALTIME',          False, 10),
-    ('GROUNDWATER_LEVEL',            False, 60),  # 原始每 10 分鐘更新，但資料量大
-    ('WATER_RESERVOIR_DAILY_OPS',    False, 1440),  # 官方 09:30 前更新
-    ('WRA_DROUGHT_ALERT',            False, 1440),  # 水情燈號 daily（上游不定期，hash 比對去重）
+    ('GROUNDWATER_LEVEL',            False, 60),  # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；原始每 10 分鐘更新，但資料量大
+    ('WATER_RESERVOIR_DAILY_OPS',    False, 1440),  # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；官方 09:30 前更新
+    ('WRA_DROUGHT_ALERT',            False, 1440),  # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；水情燈號 daily（上游不定期，hash 比對去重）
     ('IOT_WRA',                      False, 60),   # 水利署 IoT 7 類站點整合收集（河川/地下水/閘門/沖刷/流量/堤防/揚塵）；repo 預設 60，正式 env 覆寫為 10（live.iot_wra_measurements.collected_at 每 10 分一批）
     ('USWG',                         False, 10),   # 都市淹水感知器（OAuth2，1999 站全國淹水深度即時，rain-impact 用）
     ('PRECIPITATION_RASTER',         False, 60),   # 水利署累積雨量柵格圖 PNG（共用 IOW_CLIENT_*，每小時 4 張 ch=1/3/6/24）

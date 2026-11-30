@@ -1,5 +1,6 @@
 """
 水庫每日營運狀況 collector（WRA OpenData 41568）
+⚠️ Taiwan IP required, runs on external VM（external/wra_vm/，2026-11-30 起；水利署 F5 擋 pulse-host IP）。
 
 資料來源：經濟部水利署
   - UUID: 51023e88-4c76-4dbc-bbb9-470da690d539

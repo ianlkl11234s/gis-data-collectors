@@ -180,6 +180,59 @@ DEFAULT_TARGETS: list[dict] = [
         "expected_interval_min": 30,
         "max_success_age_min": 180,
     },
+    # wra（2026-11-30）：wra_run.py 每支每輪印一行「<name>: ok／FAILED」，5 支共用一份 log。
+    # 每日兩支一天跑 2 次（10:43、16:43）；燈號沒變時整批不寫仍算 ok。
+    {
+        "name": "river_water_level",
+        "log_path": "/var/log/wra/collect.log",
+        "data_dir": "/var/lib/wra/data/river_water_level",
+        "outbound": [
+            {"label": "wra_opendata", "host": "opendata.wra.gov.tw", "path": "/api/v2/73c4c3de-4045-4765-abeb-89f9f9cd5ff0?format=JSON"},
+        ],
+        "run_pattern": r"\[(?:INFO|ERROR)\] river_water_level: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] river_water_level: ok",
+        "expected_interval_min": 10,
+        "max_success_age_min": 60,
+    },
+    {
+        "name": "groundwater_level",
+        "log_path": "/var/log/wra/collect.log",
+        "data_dir": "/var/lib/wra/data/groundwater_level",
+        "run_pattern": r"\[(?:INFO|ERROR)\] groundwater_level: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] groundwater_level: ok",
+        "expected_interval_min": 60,
+        "max_success_age_min": 180,
+    },
+    {
+        "name": "water_reservoir",
+        "log_path": "/var/log/wra/collect.log",
+        "data_dir": "/var/lib/wra/data/water_reservoir",
+        "run_pattern": r"\[(?:INFO|ERROR)\] water_reservoir: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] water_reservoir: ok",
+        "expected_interval_min": 60,
+        "max_success_age_min": 180,
+    },
+    {
+        "name": "water_reservoir_daily_ops",
+        "log_path": "/var/log/wra/collect.log",
+        "data_dir": "/var/lib/wra/data/water_reservoir_daily_ops",
+        "run_pattern": r"\[(?:INFO|ERROR)\] water_reservoir_daily_ops: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] water_reservoir_daily_ops: ok",
+        "expected_interval_min": 1440,
+        "max_success_age_min": 1440,
+    },
+    {
+        "name": "wra_drought_alert",
+        "log_path": "/var/log/wra/collect.log",
+        "data_dir": "/var/lib/wra/data/wra_drought_alert",
+        "outbound": [
+            {"label": "wra_www", "host": "www.wra.gov.tw", "path": "/EarlyWarning.aspx?n=18804&sms=9114"},
+        ],
+        "run_pattern": r"\[(?:INFO|ERROR)\] wra_drought_alert: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] wra_drought_alert: ok",
+        "expected_interval_min": 1440,
+        "max_success_age_min": 1440,
+    },
 ]
 
 
@@ -205,6 +258,9 @@ ARCHIVE_TARGETS: list[dict] = [
      "collectors": ["cdc_dengue_cluster", "motcmpb_nav_notices"], "default_retention": 7},
     {"app": "taipower", "root": "/var/lib/taipower/data",
      "collectors": ["power_taipower", "nuclear_radiation", "lightning_events"], "default_retention": 3},
+    {"app": "wra", "root": "/var/lib/wra/data",
+     "collectors": ["river_water_level", "groundwater_level", "water_reservoir",
+                    "water_reservoir_daily_ops", "wra_drought_alert"], "default_retention": 3},
 ]
 _NON_COLLECTOR_DIRS = {"buffer", "state", ".archive-receipts", "weather_raw"}
 
