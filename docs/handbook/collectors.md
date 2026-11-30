@@ -128,7 +128,3 @@
 | `npa_traffic_accident_a1` | 政府雜項 | 12 小時 | pulse-host | live.traffic_accidents_a1 | history | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#npa_traffic_accident_a1) |  |
 | `tpml_seat` | 政府雜項 | 10 分 | pulse-host | live.tpml_seat_status<br>live.tpml_seat_current | current＋history | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#tpml_seat) | 北市圖 6 分館 29 區座位（seat.tpml.edu.tw，無金鑰） |
 | `fire119` | 政府雜項 | 30 分 | VM | live.fire119_incidents<br>live.pbs_road_events | history | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#fire119) | 排程 task（非 registry）；VM 專用（external/fire119_vm/），主 repo 沒有 collector，列在 sync_cross_layer_map.NON_COLLECTOR_TASK… |
-
-## 清冊不一致（產生時偵測）
-
-- realtime_tables.yaml 有 owner 在 repo 內找不到 collector：`air_ticket_radar`
