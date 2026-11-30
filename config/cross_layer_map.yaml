@@ -461,7 +461,7 @@ global_events:
     - intel.global_event_candidate_links
   s3_prefixes:
     - {prefix: global_events/handoff/, expected_daily: false}
-    - {prefix: global_events/semantic_links/, expected_daily: false}
+    - {prefix: global_events/archives/semantic_links/, expected_daily: false}
   critical: false
   notes: >-
     GDELT standard+translation metadata-only cursor/backfill + Qwen Stage1。
@@ -470,7 +470,7 @@ global_events:
     GitHub archive 與 production gates 仍未完成，handoff 與 receipt 維持
     production_publishable=false。
     語意連結（migration 580）由 GLOBAL_EVENTS_SEMANTIC_LINKS_ENABLED 控制，預設關；
-    向量與連結每輪一檔上 S3 global_events/semantic_links/YYYY/MM/DD/（永久正本）。
+    向量與連結每輪一檔上 S3 global_events/archives/semantic_links/YYYY/MM/DD/（永久正本）。
 
 # ─────────────────────────────────────────────────────────
 # 太空 / 衛星

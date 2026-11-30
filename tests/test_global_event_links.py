@@ -185,7 +185,7 @@ def test_round_batches_embeddings_by_50_and_rpc_by_100(tmp_path):
     assert len(sent) == 7140
     assert len({(x["a"], x["b"]) for x in sent}) == 7140
     assert all(set(x) == set(gl.LINK_FIELDS) and x["a"] < x["b"] for x in sent)
-    assert fakes.uploads and fakes.uploads[0].startswith("global_events/semantic_links/2026/11/30/")
+    assert fakes.uploads and fakes.uploads[0].startswith("global_events/archives/semantic_links/2026/11/30/")
     assert not list((tmp_path / "outbox").rglob("*.json"))  # uploaded → removed
 
 

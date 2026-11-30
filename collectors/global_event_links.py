@@ -48,7 +48,7 @@ MAX_EMBED_PER_ROUND = 500
 MAX_PENDING_LINKS = 50000
 STATE_VERSION = 1
 ARTIFACT_SCHEMA_VERSION = "global-events/semantic-links/v1"
-S3_PREFIX = "global_events/semantic_links"
+S3_PREFIX = "global_events/archives/semantic_links"
 CANDIDATE_ID_RE = re.compile(r"^cand_[a-f0-9]{24}$")
 LINK_FIELDS = (
     "a",
