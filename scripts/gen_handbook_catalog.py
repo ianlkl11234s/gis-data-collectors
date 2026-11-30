@@ -77,7 +77,7 @@ SOURCES_DOC = {
     "precipitation_raster": "water-env", "wic_sewer": "water-env",
     "wic_evacuate": "water-env", "wic_pumb": "water-env",
     "air_quality": "water-env", "air_quality_imagery": "water-env",
-    "air_quality_microsensors": "water-env", "water_effluent_monitoring": "water-env",
+    "air_quality_microsensors": "water-env", "taichung_microsensors": "water-env", "water_effluent_monitoring": "water-env",
     "cems_stack_monitoring": "water-env", "nuclear_radiation": "water-env",
     "nusc_gamma_radiation": "water-env", "openaq": "water-env",
     # 海空太空

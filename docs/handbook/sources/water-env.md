@@ -72,7 +72,13 @@
 全台空品色階圖 PNG（airtw）。每小時，Zeabur；寫 `live.aqi_imagery_frames`（PK `(product_type, observed_at)`），影像雙寫 R2。DB 清理要等 `image_key` 已填（同 `cwa_satellite` 的守衛），見 [data-lifecycle.md](../data-lifecycle.md)。
 
 ### air_quality_microsensors
-LASS AirBox 微型感測器（約 500 點）。每 5 分鐘，Zeabur；寫 `live.micro_sensor_readings`；免金鑰。
+LASS AirBox 微型感測器（約 500 點）。每 5 分鐘，Zeabur；寫 `live.micro_sensor_readings`；免金鑰。已知坑：上游 2026-09-01 起凍結（仍回 200），上游最新觀測超過 60 分鐘就不寫 DB（COL-MICRO-1）。
+
+### taichung_microsensors
+臺中市空氣品質微型感測（data.gov.tw 152428，約 1,160 點，政府資料開放授權）。每 10 分鐘，pulse-host；寫 `live.micro_sensor_readings`（`source='taichung'`，與 LASS 同表）；免金鑰。
+
+- 欄位：只有 PM2.5、溫度、濕度（PM10／PM1 寫 NULL）；座標小數 3 位（約 100 m）；`Time` 無時區，collector 以台灣時間補 `+08:00`。
+- 守門：沿用 air_quality_microsensors 的上游凍結判斷（`TAICHUNG_MICROSENSORS_MAX_AGE_MIN`，預設 60）。
 
 ### water_effluent_monitoring
 放流水連線自動監測（環境部 `wqx_p_47..67`、`wqx_p_126`，22 縣市）。

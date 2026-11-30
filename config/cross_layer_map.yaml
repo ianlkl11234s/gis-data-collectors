@@ -530,6 +530,16 @@ air_quality_microsensors:
     - {prefix: air_quality_microsensors/archives/, expected_daily: false}
   critical: false
 
+taichung_microsensors:
+  label: 臺中市微型感測器
+  enabled: true
+  deployment: pulse_host
+  expected_interval_min: 10
+  supabase_tables: [live.micro_sensor_readings]
+  s3_prefixes:
+    - {prefix: taichung_microsensors/archives/, expected_daily: false}
+  critical: false
+
 # ─────────────────────────────────────────────────────────
 # 水利
 # ─────────────────────────────────────────────────────────

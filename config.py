@@ -194,7 +194,7 @@ COLLECTOR_RETENTION_OVERRIDES = {
                  'jma_amedas', 'jma_warnings', 'jma_quake', 'jma_raster', 'jma_seasonal', 'jma_ocean_env',
                  'ship_ais', 'flight_fr24', 'flight_fr24_zone', 'freeway_vd',
                  'satellite', 'cwa_satellite', 'temperature', 'weather',
-                 'air_quality', 'air_quality_microsensors', 'air_quality_imagery',
+                 'air_quality', 'air_quality_microsensors', 'taichung_microsensors', 'air_quality_imagery',
                  'foursquare_poi', 'ncdr_alerts', 'rain_gauge_realtime',
                  'river_water_level', 'groundwater_level', 'water_reservoir',
                  'water_reservoir_daily_ops', 'news_events', 'cwa_marine_observation',
@@ -422,6 +422,7 @@ _COLLECTOR_TOGGLES = (
     ('AIR_QUALITY_IMAGERY',          False, 60),
     ('AIR_QUALITY',                  False, 60),
     ('AIR_QUALITY_MICROSENSORS',     False, 5),
+    ('TAICHUNG_MICROSENSORS',        False, 10),  # COL-MICRO-1：臺中市微型感測（data.gov.tw 152428，免金鑰，上游每 10 分鐘）→ live.micro_sensor_readings source='taichung'
     ('WATER_RESERVOIR',              False, 60),   # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；水庫水情＋基本資料
     ('RIVER_WATER_LEVEL',            False, 10),   # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；河川水位
     ('RAIN_GAUGE_REALTIME',          False, 10),
@@ -820,6 +821,9 @@ METOFFICE_OBS_MIN_INTERVAL_SEC = float(os.getenv('METOFFICE_OBS_MIN_INTERVAL_SEC
 AIR_QUALITY_MICROSENSORS_PM25_OUTLIER = float(os.getenv('AIR_QUALITY_MICROSENSORS_PM25_OUTLIER', '500'))  # μg/m³ 超過此值視為異常
 # 上游整份資料最新觀測時間比現在舊超過這麼多分鐘 → 視為上游凍結，不寫 DB（COL-MICRO-1：LASS 2026-09-01 起凍結仍回 200）
 AIR_QUALITY_MICROSENSORS_MAX_AGE_MIN = int(os.getenv('AIR_QUALITY_MICROSENSORS_MAX_AGE_MIN', '60'))
+# 臺中市微型感測（collectors/taichung_microsensors.py）：同一套離群與上游凍結守門
+TAICHUNG_MICROSENSORS_PM25_OUTLIER = float(os.getenv('TAICHUNG_MICROSENSORS_PM25_OUTLIER', '500'))
+TAICHUNG_MICROSENSORS_MAX_AGE_MIN = int(os.getenv('TAICHUNG_MICROSENSORS_MAX_AGE_MIN', '60'))
 
 # 垃圾車 GPS — 城市清單與 quiet hours
 # 已驗證可打的 3 個城市：Kaohsiung / NewTaipei / Tainan（台北無公開 GPS API）

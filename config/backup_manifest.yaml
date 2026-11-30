@@ -164,7 +164,7 @@ archive_py_covered:
   - live.temperature_grids         # temperature, 2026-02-28 起
   - live.air_quality_observations  # air_quality, 2026-04-14 起
   - live.aqi_imagery_frames        # air_quality_imagery, 2026-04-14 起
-  - live.micro_sensor_readings     # air_quality_microsensors, 2026-04-14 起
+  - live.micro_sensor_readings     # air_quality_microsensors, 2026-04-14 起；taichung_microsensors 同表（source='taichung'）
   - live.cwa_imagery_frames        # cwa_satellite, 2026-04-07 起
   - live.precipitation_raster_frames  # precipitation_raster, 2026-06-08 起
   # Water

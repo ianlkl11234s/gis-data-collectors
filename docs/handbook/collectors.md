@@ -4,7 +4,7 @@
 > **自動產生，勿手改**；跑 `python3 scripts/gen_handbook_catalog.py` 重產，`--check` 檢查是否最新（CI：`tests/test_handbook_catalog.py`）。
 > 來源：`collectors/registry.py`、`config.py` 的 `_COLLECTOR_TOGGLES`、`config/cross_layer_map.yaml`、`storage/supabase_tables.py` 的 `TABLE_MAP`、`config/realtime_tables.yaml`。要改內容就改這些來源（備註取自 cross_layer_map 的 notes）。
 
-共 111 筆（含排程 task），production 應在跑 103 筆。
+共 112 筆（含排程 task），production 應在跑 104 筆。
 
 欄位說明：
 
@@ -49,7 +49,8 @@
 | `cwa_uv_daily` | 氣象署／NCDR | 12 小時 | pulse-host | live.cwa_uv_daily | history | 見 retention_policies | [sources/cwa-ncdr](sources/cwa-ncdr.md#cwa_uv_daily) | 需 CWA_API_KEY；CWA O-A0005-001 前一日紫外線最大值（約 30 站） |
 | `air_quality_imagery` | 水利／環境 | 1 小時 | pulse-host | live.aqi_imagery_frames | history | 見 retention_policies | [sources/water-env](sources/water-env.md#air_quality_imagery) |  |
 | `air_quality` | 水利／環境 | 1 小時 | pulse-host | live.air_quality_observations<br>live.air_quality_current | current＋history | 見 retention_policies | [sources/water-env](sources/water-env.md#air_quality) | 需 MOENV_API_KEY |
-| `air_quality_microsensors` | 水利／環境 | 5 分 | pulse-host | live.micro_sensor_readings | history | 見 retention_policies | [sources/water-env](sources/water-env.md#air_quality_microsensors) |  |
+| `air_quality_microsensors` | 水利／環境 | 5 分 | pulse-host | live.micro_sensor_readings | history | 見 retention_policies | [sources/water-env](sources/water-env.md#air_quality_microsensors) | 與 taichung_microsensors 共用表（一源壞掉可能被他源新鮮度蓋過） |
+| `taichung_microsensors` | 水利／環境 | 10 分 | pulse-host | live.micro_sensor_readings | history | 見 retention_policies | [sources/water-env](sources/water-env.md#taichung_microsensors) | 與 air_quality_microsensors 共用表（一源壞掉可能被他源新鮮度蓋過） |
 | `water_reservoir` | 水利／環境 | 1 小時 | VM | live.reservoir_status | history | 見 retention_policies | [sources/water-env](sources/water-env.md#water_reservoir) | 2026-11-30 起移到 HiCloud VM（external/wra_vm/，同一份主 repo 程式）：水利署 F5 自 2026-11-27 起對 pulse-host… |
 | `river_water_level` | 水利／環境 | 10 分 | VM | live.river_water_level | history | 見 retention_policies | [sources/water-env](sources/water-env.md#river_water_level) | 2026-11-30 起移到 HiCloud VM（external/wra_vm/，同一份主 repo 程式）：水利署 F5 自 2026-11-27 起對 pulse-host… |
 | `groundwater_level` | 水利／環境 | 1 小時 | VM | live.groundwater_level_readings | history | 見 retention_policies | [sources/water-env](sources/water-env.md#groundwater_level) | 2026-11-30 起移到 HiCloud VM（external/wra_vm/，同一份主 repo 程式）：水利署 F5 自 2026-11-27 起對 pulse-host… |

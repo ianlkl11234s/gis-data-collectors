@@ -1,0 +1,50 @@
+[
+ {
+  "Id": "GR0218",
+  "Device": "GR0218",
+  "Town": "大雅區",
+  "Landmark": "科雅六路-01",
+  "CoordinateLatitude": "24.215",
+  "Coordinatelongitude": "120.614",
+  "Temp": "26.4",
+  "PM2.5": "14.99",
+  "Hum": "100",
+  "Time": "2026-11-30T13:59:44"
+ },
+ {
+  "Id": "GR0223",
+  "Device": "GR0223",
+  "Town": "外埔區",
+  "Landmark": "外埔區二崁路390巷63號北側150公尺",
+  "CoordinateLatitude": "24.326",
+  "Coordinatelongitude": "120.637",
+  "Temp": "27.2",
+  "PM2.5": "22.78",
+  "Hum": "100",
+  "Time": "2026-11-30T13:59:42"
+ },
+ {
+  "Id": "GR0225",
+  "Device": "GR0225",
+  "Town": "梧棲區",
+  "Landmark": "梧南路-03",
+  "CoordinateLatitude": "24.242",
+  "Coordinatelongitude": "120.524",
+  "Temp": "28.9",
+  "PM2.5": "21.61",
+  "Hum": "100",
+  "Time": "2026-11-30T13:59:30"
+ },
+ {
+  "Id": "TC0923",
+  "Device": "TC0923",
+  "Town": "清水區",
+  "Landmark": "臨海路27",
+  "CoordinateLatitude": "24.306",
+  "Coordinatelongitude": "120.593",
+  "Temp": "27.8",
+  "PM2.5": "18.72",
+  "Hum": "0",
+  "Time": "2026-11-30T13:40:50"
+ }
+]
