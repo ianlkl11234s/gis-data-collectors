@@ -152,6 +152,33 @@ CURRENT_KEY = "mmsi"
 COLUMNS = ["mmsi", "ship_name", "ship_type", "lat", "lng", "speed", "heading", "collected_at", "geom"]
 
 
+# current 表「資料值沒變就不寫」：預設關閉，VM 的環境設定 SHIP_CURRENT_SKIP_UNCHANGED=1 才開。
+# 規格與主 repo storage/current_upsert.py（TABLE_MAP['ship_ais']['current_skip_unchanged']）一致，
+# tests/test_current_upsert.py 比對兩邊產生的 SQL 逐字相同。
+SKIP_UNCHANGED = os.environ.get("SHIP_CURRENT_SKIP_UNCHANGED", "").strip() == "1"
+SKIP_CADENCE_MIN, SKIP_SLOTS, SKIP_MAX_AGE_MIN = 10, 6, 180
+
+
+def build_current_sql(skip_unchanged: bool) -> str:
+    col_names = ",".join(COLUMNS)
+    update_set = ",".join(f"{c}=EXCLUDED.{c}" for c in COLUMNS if c != CURRENT_KEY)
+    if not skip_unchanged:
+        return (
+            f"INSERT INTO {CURRENT_TABLE} ({col_names}) VALUES %s "
+            f"ON CONFLICT ({CURRENT_KEY}) DO UPDATE SET {update_set}"
+        )
+    compare = [c for c in COLUMNS if c not in (CURRENT_KEY, "collected_at", "geom")]  # geom 由 lat/lng 衍生
+    changed = (f"({', '.join('t.' + c for c in compare)}) IS DISTINCT FROM "
+               f"({', '.join('EXCLUDED.' + c for c in compare)})")
+    slot = (f"(abs(hashtext(t.{CURRENT_KEY}::text)::bigint) %% {SKIP_SLOTS}) = "
+            f"((extract(epoch FROM now())::bigint / {SKIP_CADENCE_MIN * 60}) %% {SKIP_SLOTS})")
+    aged = f"t.collected_at IS NULL OR t.collected_at < now() - interval '{SKIP_MAX_AGE_MIN} minutes'"
+    return (
+        f"INSERT INTO {CURRENT_TABLE} AS t ({col_names}) VALUES %s ON CONFLICT ({CURRENT_KEY}) "
+        f"DO UPDATE SET {update_set} WHERE ({changed}) OR ({slot}) OR ({aged}) RETURNING 1"
+    )
+
+
 def write_to_supabase(conn, processed: list[dict], ts: datetime) -> tuple[int, int]:
     """history INSERT + current UPSERT，同 transaction（conn 由 caller 管理）"""
     iso_ts = ts.isoformat()
@@ -182,17 +209,18 @@ def write_to_supabase(conn, processed: list[dict], ts: datetime) -> tuple[int, i
 
     col_names = ",".join(COLUMNS)
     sql_history = f"INSERT INTO {HISTORY_TABLE} ({col_names}) VALUES %s"
-    update_cols = [c for c in COLUMNS if c != CURRENT_KEY]
-    update_set = ",".join(f"{c}=EXCLUDED.{c}" for c in update_cols)
-    sql_current = (
-        f"INSERT INTO {CURRENT_TABLE} ({col_names}) VALUES %s "
-        f"ON CONFLICT ({CURRENT_KEY}) DO UPDATE SET {update_set}"
-    )
+    sql_current = build_current_sql(SKIP_UNCHANGED)
 
     with conn.cursor() as cur:
         execute_values(cur, sql_history, history_rows, page_size=1000)
         if current_rows:
-            execute_values(cur, sql_current, current_rows, page_size=1000)
+            if SKIP_UNCHANGED:
+                written = execute_values(cur, sql_current, current_rows, page_size=1000, fetch=True)
+                logging.getLogger("ship_ais").info(
+                    "current 沒變不寫：收到 %d 列／實際寫入 %s 列",
+                    len(current_rows), len(written) if isinstance(written, list) else "?")
+            else:
+                execute_values(cur, sql_current, current_rows, page_size=1000)
     conn.commit()
 
     return len(history_rows), len(current_rows)
