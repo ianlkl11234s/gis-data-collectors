@@ -63,6 +63,8 @@ HICLOUD_VM_COLLECTORS = frozenset({
     # 2026-10-23 data.moa.gov.tw 擋 Zeabur → external/moa_opendata_vm/
     "food_prices", "animal_adoption", "animal_shelter_outcomes", "animal_shelter_pressure",
     "animal_veterinary_clinics", "animal_licensed_pet_businesses", "animal_protection_offices",
+    # 2026-11-30 service.taipower.com.tw 擋 pulse-host → external/taipower_vm/
+    "power_taipower", "nuclear_radiation", "lightning_events",
 })
 
 # Fixed-time production tasks live outside _COLLECTOR_TOGGLES/registry but still

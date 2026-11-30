@@ -174,3 +174,36 @@ def test_fire119_one_summary_line_per_round(health, tmp_path):
     assert r["runs_24h"] == 1440 - 15
     assert r["success_24h"] == 1440 - 30
     assert r["last_count"] in (0, 4)
+
+
+def test_taipower_shared_log_counts_each_collector(health, tmp_path, capsys):
+    """taipower 三支共用一份 log：每支只算自己的行；行字樣直接取 runner 的 log_result 輸出。"""
+    import importlib.util as ilu
+    spec = ilu.spec_from_file_location("taipower_run_logfmt", EXT / "taipower_vm/taipower_run.py")
+    tp = ilu.module_from_spec(spec)
+    spec.loader.exec_module(tp)
+
+    def emitted(name, rc):
+        tp.log_result(name, rc)
+        return capsys.readouterr().out.split(" ", 2)[2]  # 去掉 runner 自己的時間，換成測試時間
+
+    lines = []
+    ts = NOW - timedelta(hours=24) + timedelta(minutes=1)
+    i = 0
+    while ts <= NOW:
+        lines.append((ts, _line(ts, "INFO", "")[:20] + emitted("power_taipower", 0 if i != 5 else 1)))
+        if i % 3 == 0:
+            lines.append((ts, _line(ts, "INFO", "")[:20] + emitted("nuclear_radiation", 0)))
+        ts += timedelta(minutes=5)
+        i += 1
+    log = tmp_path / "collect.log"
+    _write_rotated(log, lines)
+
+    power = _analyze(health, _target(health, "power_taipower"), log)
+    assert power["runs_24h"] == 288 and power["success_24h"] == 287
+    nuclear = _analyze(health, _target(health, "nuclear_radiation"), log)
+    assert nuclear["runs_24h"] == 96 and nuclear["success_24h"] == 96
+    lightning = _analyze(health, _target(health, "lightning_events"), log)
+    assert lightning["runs_24h"] == 0
+    alerts = health.freshness_alerts([_target(health, "lightning_events")], {"lightning_events": lightning}, now=NOW)
+    assert alerts and "lightning_events" in alerts[0]
