@@ -6,6 +6,9 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read   # 最小權限預設；需要更多的 job 在 job 層自行宣告
+
 jobs:
   test:
     runs-on: ubuntu-latest
