@@ -14,6 +14,7 @@ from .base import BaseCollector
 from .air_quality import AirQualityCollector
 from .air_quality_imagery import AirQualityImageryCollector
 from .air_quality_microsensors import AirQualityMicroSensorCollector
+from .taichung_microsensors import TaichungMicroSensorCollector
 from .bus import BusCollector
 from .bus_intercity import BusIntercityCollector
 from .cwa_satellite import CWASatelliteCollector
@@ -178,6 +179,7 @@ COLLECTOR_REGISTRY: Tuple[CollectorEntry, ...] = (
     CollectorEntry(AirQualityImageryCollector, "Air Quality Imagery 收集器", "AIR_QUALITY_IMAGERY"),
     CollectorEntry(AirQualityCollector, "Air Quality 觀測收集器", "AIR_QUALITY", ("MOENV_API_KEY",)),
     CollectorEntry(AirQualityMicroSensorCollector, "Air Quality MicroSensors 收集器", "AIR_QUALITY_MICROSENSORS"),
+    CollectorEntry(TaichungMicroSensorCollector, "臺中市微型感測器收集器", "TAICHUNG_MICROSENSORS"),
     CollectorEntry(WaterReservoirCollector, "水庫水情收集器", "WATER_RESERVOIR"),
     CollectorEntry(RiverWaterLevelCollector, "河川水位收集器", "RIVER_WATER_LEVEL"),
     CollectorEntry(RainGaugeRealtimeCollector, "即時雨量站收集器", "RAIN_GAUGE_REALTIME", ("CWA_API_KEY",)),

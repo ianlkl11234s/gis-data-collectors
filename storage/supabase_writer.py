@@ -2803,6 +2803,7 @@ class SupabaseWriter:
         'air_quality_imagery': _transform_air_quality_imagery,
         'air_quality': _transform_air_quality,
         'air_quality_microsensors': _transform_air_quality_microsensors,
+        'taichung_microsensors': _transform_air_quality_microsensors,  # 同表同欄位，source 由 collector 帶
         'waste_positions': _transform_waste_positions,
         'water_reservoir': _transform_water_reservoir,
         'river_water_level': _transform_river_water_level,

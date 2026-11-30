@@ -314,6 +314,15 @@ TABLE_MAP = {
         ],
         'upstream_time_col': 'observed_at',  # 執行收據：感測器觀測時間（上游凍結時才看得出來）
     },
+    'taichung_microsensors': {
+        'history': 'live.micro_sensor_readings',  # 與 air_quality_microsensors 同表，source='taichung'
+        'columns': [
+            'device_id', 'source', 'site_name', 'area', 'app',
+            'pm25', 'pm10', 'pm1', 'temperature', 'humidity',
+            'observed_at', 'collected_at', 'geom',
+        ],
+        'upstream_time_col': 'observed_at',
+    },
     'water_reservoir': {
         'history': 'live.reservoir_status',
         'columns': [
