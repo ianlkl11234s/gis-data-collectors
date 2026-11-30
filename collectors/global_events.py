@@ -34,6 +34,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import requests
 
 import config
+from collectors import global_event_links
 from collectors.base import BaseCollector
 
 logger = logging.getLogger(__name__)
@@ -1703,6 +1704,7 @@ class GlobalEventsCollector(BaseCollector):
         self._stage1_rejections: dict[str, dict[str, Any]] = {}
         self._unassessed_notes: dict[str, str] = {}
         self._stage1_deferred_candidate_ids: list[str] = []
+        self._semantic_usage: dict[str, Any] = {"requests": 0, "input_units": 0, "cost_usd": 0.0}
 
     @property
     def checkpoint_path(self) -> Path:
@@ -1719,6 +1721,18 @@ class GlobalEventsCollector(BaseCollector):
         # tasks/archive.py (numeric YYYY/MM/DD directories only) can reach it.
         # Its own rolling retention is applied in _save_gazetteer instead.
         return Path(config.LOCAL_DATA_DIR) / self.name / "gazetteer.json"
+
+    @property
+    def semantic_links_state_path(self) -> Path:
+        # Operational state at the collector root (like the gazetteer): outside
+        # raw/handoff/stage1_cache and the numeric archive dirs. Its own 72h
+        # rolling window is applied by global_event_links.prune_state.
+        return Path(config.LOCAL_DATA_DIR) / self.name / "semantic_links_state.npz"
+
+    @property
+    def semantic_links_outbox_path(self) -> Path:
+        # Per-run S3 artifacts waiting for upload; deleted once uploaded.
+        return Path(config.LOCAL_DATA_DIR) / self.name / "semantic_links_outbox"
 
     @property
     def source_registry_path(self) -> Path:
@@ -3158,6 +3172,118 @@ class GlobalEventsCollector(BaseCollector):
             result["_collector_error"] = "; ".join(errors)
         return result
 
+    def _request_embeddings(self, texts: list[str]) -> list[list[float]]:
+        """OpenRouter embeddings for one batch (<= 50 texts), same retry policy as Stage1."""
+        key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+        if not key:
+            raise RuntimeError("OPENROUTER_API_KEY is required for semantic links")
+        request_kwargs = {
+            "headers": {
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+            },
+            "json": {"model": global_event_links.EMBEDDING_MODEL, "input": texts},
+            "timeout": max(30, int(getattr(config, "GLOBAL_EVENTS_QWEN_TIMEOUT", 90))),
+        }
+        for attempt in range(OPENROUTER_MAX_ATTEMPTS):
+            error_response: Any = None
+            try:
+                response = self._session.post(
+                    "https://openrouter.ai/api/v1/embeddings", **request_kwargs
+                )
+                response.raise_for_status()
+                break
+            except requests.HTTPError as exc:
+                error_response = exc.response if exc.response is not None else None
+                status = getattr(error_response, "status_code", None)
+                summary = openrouter_error_summary(error_response)
+                logger.warning(
+                    "OpenRouter embeddings HTTP %s (texts=%d): %s",
+                    status,
+                    len(texts),
+                    json.dumps(summary, ensure_ascii=False, sort_keys=True),
+                )
+                if (
+                    status not in RETRYABLE_STATUS_CODES
+                    or attempt + 1 >= OPENROUTER_MAX_ATTEMPTS
+                ):
+                    raise requests.HTTPError(
+                        f"OpenRouter embeddings HTTP {status}: "
+                        + json.dumps(summary, ensure_ascii=False, sort_keys=True),
+                        response=error_response,
+                    ) from exc
+                last_error: Exception = exc
+            except (requests.Timeout, requests.ConnectionError) as exc:
+                if attempt + 1 >= OPENROUTER_MAX_ATTEMPTS:
+                    raise
+                last_error = exc
+            delay = http_retry_delay(attempt, error_response)
+            logger.warning(
+                "OpenRouter embeddings transient failure; retrying attempt %d/%d in %.1fs: %s",
+                attempt + 2,
+                OPENROUTER_MAX_ATTEMPTS,
+                delay,
+                str(last_error)[:200],
+            )
+            time.sleep(delay)
+        payload = response.json()
+        data = payload.get("data") if isinstance(payload, dict) else None
+        if not isinstance(data, list) or len(data) != len(texts):
+            raise ValueError(
+                f"OpenRouter embeddings returned {len(data) if isinstance(data, list) else 'no'} "
+                f"vectors for {len(texts)} inputs"
+            )
+        ordered = sorted(data, key=lambda item: item.get("index", 0))
+        usage = payload.get("usage") or {}
+        self._semantic_usage["requests"] += 1
+        self._semantic_usage["input_units"] += int(usage.get("prompt_tokens") or 0)
+        self._semantic_usage["cost_usd"] += float(usage.get("cost") or 0)
+        return [item.get("embedding") for item in ordered]
+
+    def _semantic_links_step(self, stats: dict[str, Any]) -> dict[str, Any] | None:
+        """Migration-580 links after the candidate write committed. Never raises.
+
+        Runs only when the flag is on and this round succeeded, so links follow
+        ingest_global_event_candidates. Every failure is logged and retried next
+        round from the on-disk state; the candidate write is already done.
+        """
+        if not getattr(config, "GLOBAL_EVENTS_SEMANTIC_LINKS_ENABLED", False):
+            return None
+        if "error" in stats:
+            return {"status": "skipped", "reason": "collector round failed"}
+        self._semantic_usage = {"requests": 0, "input_units": 0, "cost_usd": 0.0}
+        try:
+            upload_fn = None
+            if config.S3_BUCKET:
+                from storage.s3 import S3Storage
+
+                upload_fn = S3Storage().upload_file
+            writer = self.supabase_writer
+            summary = global_event_links.run_semantic_links(
+                stats.get("_candidate_display_records") or [],
+                state_path=self.semantic_links_state_path,
+                outbox_dir=self.semantic_links_outbox_path,
+                embed_fn=self._request_embeddings,
+                write_fn=writer.ingest_global_event_candidate_links if writer else None,
+                upload_fn=upload_fn,
+                run_id=f"links_{uuid.uuid4().hex}",
+                outbox_retention_days=max(1, int(config.get_retention_days(self.name))),
+            )
+        except Exception as exc:  # noqa: BLE001 - must not fail the candidate round
+            logger.exception("global_events semantic links failed")
+            summary = {"status": "error", "error": str(exc)[:300]}
+        summary["usage"] = dict(self._semantic_usage)
+        if summary.get("status") != "ok":
+            logger.warning(
+                "global_events semantic links %s: %s",
+                summary.get("status"),
+                json.dumps(
+                    {k: summary.get(k) for k in ("error", "embed_error", "s3_error", "db_error")},
+                    ensure_ascii=False,
+                ),
+            )
+        return summary
+
     def run(self) -> dict[str, Any]:
         stats = super().run()
         if "error" not in stats and self._pending_queue is not None:
@@ -3173,6 +3299,9 @@ class GlobalEventsCollector(BaseCollector):
         self._pending_checkpoints = {}
         self._pending_queue = None
         self._pending_success_raw = []
+        semantic = self._semantic_links_step(stats)
+        if semantic is not None:
+            stats["semantic_links"] = semantic
         return stats
 
 

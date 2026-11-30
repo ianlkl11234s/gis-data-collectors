@@ -2138,6 +2138,33 @@ class SupabaseWriter:
             raise ValueError('[global_events] _candidate_display_records must be an array')
         return [*records, *({'_type': 'candidate_display', 'candidate': candidate} for candidate in candidates)]
 
+    _GLOBAL_EVENT_LINK_FIELDS = frozenset(
+        ('a', 'b', 'a_observed_at', 'b_observed_at', 'cosine', 'model', 'computed_at'))
+
+    def ingest_global_event_candidate_links(self, links: list[dict]) -> dict:
+        """migration 580 語意連結：一批 ≤100 條、每條恰好 7 欄，獨立交易。
+
+        不走 write()／TABLE_MAP：連結是候選寫入成功後的附加步驟，失敗不可回滾候選、
+        也不算 collector 失敗（呼叫端記 log、下輪重送）。重送同一對且 cosine／model 不變
+        → RPC 回 unchanged，不會重複。
+        """
+        if not isinstance(links, list) or not 1 <= len(links) <= 100:
+            raise ValueError('global event links: expected 1..100 links')
+        for link in links:
+            if not isinstance(link, dict) or set(link) != self._GLOBAL_EVENT_LINK_FIELDS:
+                raise ValueError('global event link must have exactly the 7 migration-580 keys')
+        with self._pool.borrow() as conn:
+            with self._txn(conn) as cur:
+                cur.execute(
+                    'SELECT inserted_count, updated_count, unchanged_count '
+                    'FROM public.ingest_global_event_candidate_links(%s::jsonb)',
+                    (Json(links),),
+                )
+                row = cur.fetchone()
+        inserted, updated, unchanged = (int(v or 0) for v in (row or (0, 0, 0)))
+        logger.info('[global_events] semantic links +%d ~%d =%d', inserted, updated, unchanged)
+        return {'inserted': inserted, 'updated': updated, 'unchanged': unchanged}
+
     # ============================================================
     # 日本氣象廳 JMA P0（gis-platform migration 435）
     # ============================================================
