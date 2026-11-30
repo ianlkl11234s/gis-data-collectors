@@ -151,7 +151,7 @@ python3 /opt/external-health/health_report.py | tail -20   # 看到 fire119 區�
 cd /opt/fire119 && python3 archive_fire119.py
 ```
 
-另外（本機／主 agent）：S3 lifecycle 補 `archive-deep-270d:fire119` 與 `archive-deep-270d:pbs_road_events`
+另外（本機／主 agent）：S3 lifecycle 補 `archive-deep-365d:fire119` 與 `archive-deep-365d:pbs_road_events`（365 天，2026-11-30 由 270 改）
 （`put-bucket-lifecycle-configuration` 是整份覆寫，先讀出、append、再寫回），並更新 `docs/AWS_INVENTORY.md`。
 
 ## 關閉第一天監測
