@@ -278,7 +278,7 @@ classification:
     - urban_open_space # 行道樹、樹穴
     - civic_facilities # 郵局、圖書館、社福中心等
     - agriculture      # 畜牧場、屠宰場
-    - air_tickets      # fare_offers 票價歷史（SerpAPI 時價，不可重算）
+    # air_tickets：2026-11-30 退役，資料已在 S3 正本；表將由 gis-platform migration drop（FARE-1）
     - cross_refs       # 即時設施別名對照
 
   realtime_schemas:
