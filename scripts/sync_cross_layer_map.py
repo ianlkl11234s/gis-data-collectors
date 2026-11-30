@@ -65,6 +65,8 @@ HICLOUD_VM_COLLECTORS = frozenset({
     "animal_veterinary_clinics", "animal_licensed_pet_businesses", "animal_protection_offices",
     # 2026-11-30 service.taipower.com.tw 擋 pulse-host → external/taipower_vm/
     "power_taipower", "nuclear_radiation", "lightning_events",
+    # 2026-11-30 水利署 F5 擋 pulse-host（opendata.wra.gov.tw／www.wra.gov.tw）→ external/wra_vm/
+    "river_water_level", "groundwater_level", "water_reservoir", "water_reservoir_daily_ops", "wra_drought_alert",
 })
 
 # Fixed-time production tasks live outside _COLLECTOR_TOGGLES/registry but still

@@ -1,5 +1,6 @@
 """
 地下水水位即時收集器
+⚠️ Taiwan IP required, runs on external VM（external/wra_vm/，2026-11-30 起；水利署 F5 擋 pulse-host IP）。
 
 資料來源：經濟部水利署 WRA OpenData（每 10 分鐘更新）
   - 即時地下水水位資料（data.gov.tw nid=161082）

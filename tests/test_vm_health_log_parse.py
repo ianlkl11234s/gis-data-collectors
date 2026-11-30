@@ -207,3 +207,33 @@ def test_taipower_shared_log_counts_each_collector(health, tmp_path, capsys):
     assert lightning["runs_24h"] == 0
     alerts = health.freshness_alerts([_target(health, "lightning_events")], {"lightning_events": lightning}, now=NOW)
     assert alerts and "lightning_events" in alerts[0]
+
+
+def test_wra_targets_match_runner_log_lines(health, tmp_path, capsys):
+    """wra 五支共用一份 log，行字樣取自 wra_run.log_result；河川每 10 分、每日兩支一天兩次。"""
+    import importlib.util as ilu
+    spec = ilu.spec_from_file_location("wra_run_logfmt", EXT / "wra_vm/wra_run.py")
+    wr = ilu.module_from_spec(spec)
+    spec.loader.exec_module(wr)
+
+    def emitted(name, rc=0):
+        wr.log_result(name, rc)
+        return capsys.readouterr().out.split(" ", 2)[2]
+
+    lines = []
+    ts = NOW - timedelta(hours=24) + timedelta(minutes=1)
+    while ts <= NOW:
+        lines.append((ts, _line(ts, "INFO", "")[:20] + emitted("river_water_level")))
+        if ts.minute < 10:
+            lines.append((ts, _line(ts, "INFO", "")[:20] + emitted("groundwater_level")))
+        if ts.hour in (10, 16) and ts.minute < 10:
+            lines.append((ts, _line(ts, "INFO", "")[:20] + emitted("wra_drought_alert")))
+        ts += timedelta(minutes=10)
+    log = tmp_path / "collect.log"
+    _write_rotated(log, lines)
+
+    assert _analyze(health, _target(health, "river_water_level"), log)["success_24h"] == 144
+    assert _analyze(health, _target(health, "groundwater_level"), log)["success_24h"] == 24
+    drought = _analyze(health, _target(health, "wra_drought_alert"), log)
+    assert drought["runs_24h"] == 2 and drought["success_24h"] == 2
+    assert not health.freshness_alerts([_target(health, "wra_drought_alert")], {"wra_drought_alert": drought}, now=NOW)

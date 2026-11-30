@@ -1,5 +1,6 @@
 """
 水情體系收集器（Layer 1+2）
+⚠️ Taiwan IP required, runs on external VM（external/wra_vm/，2026-11-30 起；水利署 F5 擋 pulse-host IP）。
 
 資料來源：經濟部水利署 WRA OpenData
   - 水庫水情資料（全台統一）: 每小時，~40 座水庫
