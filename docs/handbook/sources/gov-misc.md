@@ -90,6 +90,7 @@ GDELT masterfilelist（只取 metadata）＋OpenRouter Qwen 第一階段評估�
 
 - 頻率／位置：每小時，Zeabur；`COLLECT_TIMEOUT` 1800 秒。需 `OPENROUTER_API_KEY`。
 - 寫入：`intel` schema 的 `global_event_collector_batches`、`global_event_collector_run_receipts`、`global_event_candidate_observations`（表級監控看後兩張）；pending TTL 48 小時，本地 raw 保留 72 小時；handoff 檔上 S3 `global_events/handoff/`。
+- 語意連結（gis-platform migration 580，`GLOBAL_EVENTS_SEMANTIC_LINKS_ENABLED` 預設關）：候選寫入成功後，對 `assessed` 且有中文標題的候選用 OpenRouter `google/gemini-embedding-001` 算向量（文字＝中文標題＋摘要＋英文標題），cosine ≥0.87、同國或同分類、observed_at 相差 ≤48 小時就連一條，經 `ingest_global_event_candidate_links` 寫進 `intel.global_event_candidate_links`（每次 ≤100 條）。程式在 `collectors/global_event_links.py`。向量只留本機 `semantic_links_state.npz` 72 小時；每輪新向量與新連結一檔上 S3 `global_events/archives/semantic_links/YYYY/MM/DD/`（永久正本）。嵌入、S3、DB 任一失敗只記 log，下輪從本機狀態補，不影響候選寫入。
 - 已知坑：
   - 2026-09-05 前清冊把它標 `enabled: false`，結果 pipeline 停滯 29 小時，日報完全沒掃到。清冊的 enabled 要反映 production 實況。
   - 國際新聞標題可能合法含西里爾字母，不可放進寫入層亂碼防護名單（見 [cwa-ncdr.md#ncdr_alerts](cwa-ncdr.md#ncdr_alerts)）。
