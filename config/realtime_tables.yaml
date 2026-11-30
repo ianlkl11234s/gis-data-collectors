@@ -45,6 +45,7 @@ tables:
   # 的 FORCE RLS 不擋；若日報出現 permission denied，需要補 grant（見 PR）。
   - {schema: intel, table: global_event_candidate_observations, label: 全球事件候選, time_column: available_at, owner_collector: global_events, expected_interval_min: 60, critical: false, notes: AI 候選觀測（migration 397）；pending/assessed 皆會寫入}
   - {schema: intel, table: global_event_collector_run_receipts, label: 全球事件收集紀錄, time_column: finished_at, owner_collector: global_events, expected_interval_min: 60, critical: false, notes: migration 389 run receipts；停滯時這張表會先變 STALE}
+  - {schema: intel, table: global_event_candidate_links, label: 全球事件語意連結, enabled: false, time_column: ingested_at, owner_collector: global_events, expected_interval_min: 180, critical: false, notes: migration 580 語意連結；GLOBAL_EVENTS_SEMANTIC_LINKS_ENABLED 預設關，開啟後把 enabled 改回 true}
   # ── 交通 ────────────────────────────────
   - {schema: live, table: youbike_snapshots,         label: YouBike 歷史, time_column: collected_at, owner_collector: youbike, expected_interval_min: 15, critical: true}
   - {schema: live, table: youbike_current,           label: YouBike 即時, time_column: collected_at, owner_collector: youbike, expected_interval_min: 15, critical: true}
