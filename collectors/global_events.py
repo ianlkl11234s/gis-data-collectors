@@ -3267,7 +3267,10 @@ class GlobalEventsCollector(BaseCollector):
                 write_fn=writer.ingest_global_event_candidate_links if writer else None,
                 upload_fn=upload_fn,
                 run_id=f"links_{uuid.uuid4().hex}",
-                outbox_retention_days=max(1, int(config.get_retention_days(self.name))),
+                # Un-uploaded artifacts are the only permanent copy of their
+                # vectors: keep two weeks (~10 MB/day) before giving up, not the
+                # 3-day handoff retention.
+                outbox_retention_days=max(14, int(config.get_retention_days(self.name))),
             )
         except Exception as exc:  # noqa: BLE001 - must not fail the candidate round
             logger.exception("global_events semantic links failed")

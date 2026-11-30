@@ -300,3 +300,116 @@ def test_writer_rejects_oversized_or_malformed_batches():
         writer.ingest_global_event_candidate_links([{**link, "extra": 1}])
     with pytest.raises(ValueError):
         writer.ingest_global_event_candidate_links([])
+
+
+# ─────────────────────────────── OpenRouter embeddings + real flag-on wiring
+
+
+class FakeResponse:
+    def __init__(self, status, body=None, headers=None):
+        self.status_code = status
+        self._body = body if body is not None else {}
+        self.headers = headers or {}
+        self.text = ""
+
+    def json(self):
+        return self._body
+
+    def raise_for_status(self):
+        import requests
+
+        if self.status_code >= 400:
+            raise requests.HTTPError(f"HTTP {self.status_code}", response=self)
+
+
+def embeddings_body(n, reverse=False, cost=0.0001):
+    data = [{"index": i, "embedding": unit(1.0, float(i)).tolist()} for i in range(n)]
+    return {"data": list(reversed(data)) if reverse else data,
+            "usage": {"prompt_tokens": 10 * n, "cost": cost}}
+
+
+@pytest.fixture
+def collector(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "LOCAL_DATA_DIR", tmp_path)
+    monkeypatch.setattr("collectors.global_events.time.sleep", lambda s: None)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    return GlobalEventsCollector()
+
+
+def script_session(monkeypatch, collector, responses):
+    calls = []
+
+    def post(url, **kwargs):
+        calls.append((url, kwargs))
+        return responses.pop(0)
+
+    monkeypatch.setattr(collector._session, "post", post)
+    return calls
+
+
+def test_embeddings_retry_429_then_succeed_and_sort_by_index(monkeypatch, collector):
+    calls = script_session(monkeypatch, collector, [
+        FakeResponse(429, headers={"Retry-After": "1"}),
+        FakeResponse(200, embeddings_body(3, reverse=True)),
+    ])
+    vectors = collector._request_embeddings(["a", "b", "c"])
+    assert len(calls) == 2
+    assert calls[0][0] == "https://openrouter.ai/api/v1/embeddings"
+    assert calls[0][1]["json"] == {"model": gl.EMBEDDING_MODEL, "input": ["a", "b", "c"]}
+    assert [v[1] for v in vectors] == [0.0, 1.0, 2.0]
+    assert collector._semantic_usage["input_units"] == 30
+
+
+def test_embeddings_retry_5xx_and_give_up_after_max_attempts(monkeypatch, collector):
+    import requests
+
+    script_session(monkeypatch, collector, [FakeResponse(503)] * 3)
+    with pytest.raises(requests.HTTPError):
+        collector._request_embeddings(["a"])
+
+
+def test_embeddings_non_retryable_status_raises_once(monkeypatch, collector):
+    import requests
+
+    calls = script_session(monkeypatch, collector, [FakeResponse(401, {"error": {"message": "bad key"}})])
+    with pytest.raises(requests.HTTPError):
+        collector._request_embeddings(["a"])
+    assert len(calls) == 1
+
+
+def test_embeddings_count_mismatch_and_missing_key(monkeypatch, collector):
+    script_session(monkeypatch, collector, [FakeResponse(200, embeddings_body(1))])
+    with pytest.raises(ValueError):
+        collector._request_embeddings(["a", "b"])
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    with pytest.raises(RuntimeError):
+        collector._request_embeddings(["a"])
+
+
+def test_flag_on_real_step_embeds_links_and_writes(monkeypatch, collector):
+    monkeypatch.setattr(config, "GLOBAL_EVENTS_SEMANTIC_LINKS_ENABLED", True)
+    monkeypatch.setattr(config, "S3_BUCKET", None)
+    body = {"data": [{"index": i, "embedding": unit(1.0).tolist()} for i in range(2)],
+            "usage": {"prompt_tokens": 20, "cost": 0.0002}}
+    script_session(monkeypatch, collector, [FakeResponse(200, body)])
+
+    class Writer:
+        chunks = []
+
+        def ingest_global_event_candidate_links(self, links):
+            self.chunks.append(links)
+            return {"inserted": len(links), "updated": 0, "unchanged": 0}
+
+    collector.supabase_writer = Writer()
+    now = datetime.now(UTC)
+    records = [record(1), record(2, category="policy")]
+    for r in records:
+        r["observed_at"] = now.isoformat()
+    summary = collector._semantic_links_step({"_candidate_display_records": records})
+    assert summary["status"] == "partial"  # only because S3 is not configured
+    assert summary["s3_error"] == "S3 unavailable"
+    assert summary["embedded"] == 2 and summary["links_sent"] == 1
+    assert summary["usage"]["cost_usd"] == pytest.approx(0.0002)
+    assert Writer.chunks[0][0]["model"] == gl.EMBEDDING_MODEL
+    assert collector.semantic_links_state_path.exists()
+    assert list(collector.semantic_links_outbox_path.rglob("*.json"))  # waits for S3
