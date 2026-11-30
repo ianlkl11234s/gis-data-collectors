@@ -27,6 +27,7 @@
 | `food_prices`、`animal_adoption`、`animal_shelter_outcomes`、`animal_shelter_pressure`、`animal_veterinary_clinics`、`animal_licensed_pet_businesses`、`animal_protection_offices` | 農業部 `data.moa.gov.tw` | 同上 VM（2026-10-23 起）；**不重寫**，runner 直接跑主 repo 的 collector class | [`external/moa_opendata_vm/`](../external/moa_opendata_vm/) |
 | `fire119`（即時 119 案件＋警廣路況） | 18 縣市 119 民眾版案件清單、新北送醫中救護車、警廣 `rtr.pbs.gov.tw` | 同上 VM（2026-11-16 部署，migration 555）。單一 runner 每分鐘 cron、內部 1／2／5 分分頻；flock＋timeout＋nice／ionice＋MemoryMax＋記憶體門檻＋自動降頻。**主 repo 沒有對應 collector**（cross_layer_map 登記為 hicloud_vm、列在 NON_COLLECTOR_TASKS） | [`external/fire119_vm/`](../external/fire119_vm/README.md) |
 | `correctional_daily_snapshot` | 法務部矯正署 `prisonmuseum.moj.gov.tw` | 同上 VM（2026-11-07 起，借用 moa_opendata runner）；Linode 主機連線被拒。**2026-11-07 暫停**：上游自 2026-05-15 未更新，runner 內已註解 | [`external/moa_opendata_vm/`](../external/moa_opendata_vm/) |
+| `power_taipower`、`nuclear_radiation`、`lightning_events` | 台電 `service.taipower.com.tw` | 同上 VM（2026-11-30 開 PR，**尚未部署**）；**不重寫**，runner 直接跑主 repo 的 collector class（照 moa_opendata_vm）。2026-11-27 起對 pulse-host 讀取逾時、台灣 IP 正常；pulse-host 端 3 個 `*_ENABLED` 設 false | [`external/taipower_vm/`](../external/taipower_vm/README.md) |
 
 主 repo 對應 collector 的 `*_ENABLED` 環境變數**必須在 pulse-host 的 `/opt/pulse-host/env/collector.env` 設為 `false`**（避免雙跑、避免無意義的 timeout 錯誤刷 log）。新增 VM 收集器照 [`external/_vm_template/`](../external/_vm_template/README.md)。
 
@@ -56,6 +57,7 @@
 | `*.afa.gov.tw`（空中航管） | 推測高 |
 | `od.cdc.gov.tw`（疾管署 CSV 下載）| **高**（2026-06-16 實證 Zeabur timeout，雖然 `data.cdc.gov.tw` CKAN API 仍開放）|
 | `data.moa.gov.tw`（農業部開放資料）| **高**（2026-10-23 實證 Zeabur JP IP ConnectTimeout，`www.moa.gov.tw` 仍可連）|
+| `service.taipower.com.tw`（台電開放資料）| **高**（2026-11-27 實證 pulse-host Read timed out，台灣 IP 200）|
 | `*.cwa.gov.tw`（氣象） | 中（部分 API 仍開放） |
 | `data.gov.tw` | 低（國際 IP 多半 OK） |
 | `tdx.transportdata.tw` | 低（明確開放 API 給開發者） |

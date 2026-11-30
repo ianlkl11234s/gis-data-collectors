@@ -147,6 +147,39 @@ DEFAULT_TARGETS: list[dict] = [
         "expected_interval_min": 1440,
         "max_success_age_min": 1440,  # log 只讀 24h，等於「過去 24 小時要有一次成功」
     },
+    # taipower（2026-11-30）：taipower_run.py 每支每輪印一行「<name>: ok」或「<name>: FAILED」（log_result），
+    # 三支共用一份 log；lightning_events 上游空檔、0 筆仍算 ok。
+    {
+        "name": "power_taipower",
+        "log_path": "/var/log/taipower/collect.log",
+        "data_dir": "/var/lib/taipower/data/power_taipower",
+        "outbound": [
+            {"label": "taipower", "host": "service.taipower.com.tw",
+             "path": "/data/opendata/apply/file/d006020/001.json"},
+        ],
+        "run_pattern": r"\[(?:INFO|ERROR)\] power_taipower: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] power_taipower: ok",
+        "expected_interval_min": 10,
+        "max_success_age_min": 60,
+    },
+    {
+        "name": "nuclear_radiation",
+        "log_path": "/var/log/taipower/collect.log",
+        "data_dir": "/var/lib/taipower/data/nuclear_radiation",
+        "run_pattern": r"\[(?:INFO|ERROR)\] nuclear_radiation: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] nuclear_radiation: ok",
+        "expected_interval_min": 15,
+        "max_success_age_min": 90,
+    },
+    {
+        "name": "lightning_events",
+        "log_path": "/var/log/taipower/collect.log",
+        "data_dir": "/var/lib/taipower/data/lightning_events",
+        "run_pattern": r"\[(?:INFO|ERROR)\] lightning_events: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] lightning_events: ok",
+        "expected_interval_min": 30,
+        "max_success_age_min": 180,
+    },
 ]
 
 
@@ -170,6 +203,8 @@ ARCHIVE_TARGETS: list[dict] = [
      "default_retention": 2},
     {"app": "tw-live-snapshots", "root": "/var/lib/tw-live-snapshots/data",
      "collectors": ["cdc_dengue_cluster", "motcmpb_nav_notices"], "default_retention": 7},
+    {"app": "taipower", "root": "/var/lib/taipower/data",
+     "collectors": ["power_taipower", "nuclear_radiation", "lightning_events"], "default_retention": 3},
 ]
 _NON_COLLECTOR_DIRS = {"buffer", "state", ".archive-receipts", "weather_raw"}
 

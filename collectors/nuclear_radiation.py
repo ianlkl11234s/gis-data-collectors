@@ -1,4 +1,6 @@
 """
+
+⚠️ Taiwan IP required, runs on external VM（external/taipower_vm/，2026-11-30 起；pulse-host 擋境外 IP 讀取逾時）。
 核設施環境輻射劑量即時收集器
 
 資料來源：台灣電力公司 開放資料平台（service.taipower.com.tw，免金鑰）
