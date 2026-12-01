@@ -205,7 +205,7 @@ def internet_health_observation_upsert_sql(collector_name: str, observation_cols
 
 
 
-def with_taipei_tz(value: Any) -> Any:
+def with_taipei_tz(value):
     """CWA 的 OriginTime 是不帶時區的台灣時間（'2026-11-30 12:34:56'）。
 
     直接寫進 timestamptz 欄位會被資料庫當成 UTC，整整晚 8 小時。
