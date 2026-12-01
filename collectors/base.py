@@ -160,7 +160,10 @@ class BaseCollector(ABC):
             self.last_run = timestamp
             self.last_success_at = timestamp
             self.consecutive_errors = 0  # 成功則重置連續錯誤
-            alerting.mark_success(self.name)  # 停更告警用（記憶體，零 DB 讀取）
+            # 停更告警用（記憶體，零 DB 讀取）。上游凍結（upstream_stale）的輪次沒有拿到新資料，
+            # 不算成功：否則從沒寫入過的收集器（例如剛部署）會一直被當成健康，停更告警永遠不響。
+            if not result.get('upstream_stale'):
+                alerting.mark_success(self.name)
             # 清掉連續失敗紀錄（失敗與恢復都不發即時訊息；即時 🔴 只看太久沒新資料）
             notify_success(self.name, stats)
 
