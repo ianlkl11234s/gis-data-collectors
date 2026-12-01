@@ -1,55 +1,55 @@
 # 核心依賴
-requests>=2.28.0
+requests>=2.34.2
 # GFW hourly：串流解析大型 report，避免整包載入 OOM（需 yajl2_c backend）
-ijson>=3.3
-websockets>=16.0
-schedule>=1.2.0
-python-dotenv>=1.0.0
+ijson>=3.6.0
+websockets>=17.4
+schedule>=1.2.2
+python-dotenv>=1.2.4
 
 # HTTP API
-flask>=3.0.0
+flask>=3.1.3
 
 # S3 儲存（選填）
-boto3>=1.43.97
+boto3>=1.44.13
 
 # Supabase 即時寫入（選填）
-psycopg2-binary>=2.9.0
+psycopg2-binary>=2.9.13
 
 # FlightRadar24（非官方）
-FlightRadarAPI>=1.3.0
-beautifulsoup4>=4.12.0
+FlightRadarAPI>=1.7.1
+beautifulsoup4>=4.15.0
 
 # 衛星軌道計算（SGP4）
-sgp4>=2.22
+sgp4>=2.27
 
 # WKT 幾何 parse（road_event collector 用）
-shapely>=2.0.0
+shapely>=2.2.0
 
 # YAML 設定檔（監控系統 config/ 資料夾用）
-PyYAML>=6.0
+PyYAML>=6.0.4
 
 # 每日軌跡凍結匯出（scripts/export_daily_trails.py 寫未壓縮 Arrow IPC）
-pyarrow>=14
+pyarrow>=26.0.1
 
 # 新聞事件 collector（news_events：RSS parse + Gemini 地點抽取）
-feedparser>=6.0.0
-google-genai>=1.0.0
+feedparser>=6.0.14
+google-genai>=3.6.1
 # Global Events Stage1 Traditional-Chinese hard gate
 OpenCC==1.4.2
 
 # 全球氣候 collectors（global_climate：GFS/CMEMS/CAMS 模式場解析）
-numpy>=1.26.0            # 三支 collector 直接 import（先前僅靠 shapely 間接帶入）
-xarray>=2024.1.0         # NetCDF / GRIB2 開檔（noaa_gfs.py / cmems.py / cams.py lazy import）
-netCDF4>=1.6.0           # xarray 開 .nc 的 backend（CMEMS / CAMS）
-cfgrib>=0.9.10           # xarray 開 GRIB2 的 engine（NOAA GFS）；需系統庫 eccodes（見 Dockerfile）
-cdsapi>=0.7.2            # CAMS ADS API client
-copernicusmarine>=2.0.0  # CMEMS subset CLI（cmems.py 以 subprocess 呼叫）
-Pillow>=10.0.0          # climate_bake 烤 RGBA PNG texture
+numpy>=2.5.5            # 三支 collector 直接 import（先前僅靠 shapely 間接帶入）
+xarray>=2026.9.0         # NetCDF / GRIB2 開檔（noaa_gfs.py / cmems.py / cams.py lazy import）
+netCDF4>=1.7.5.1.post1           # xarray 開 .nc 的 backend（CMEMS / CAMS）
+cfgrib>=0.9.15.1           # xarray 開 GRIB2 的 engine（NOAA GFS）；需系統庫 eccodes（見 Dockerfile）
+cdsapi>=0.7.7            # CAMS ADS API client
+copernicusmarine>=2.5.2  # CMEMS subset CLI（cmems.py 以 subprocess 呼叫）
+Pillow>=13.0.0          # climate_bake 烤 RGBA PNG texture
 
 # 共機航跡示意圖向量化（collectors/pla_tracks/）
 # numpy / shapely / Pillow 已於上方宣告；此處補影像處理專用的兩個
-scipy>=1.11.0            # ndimage：形態學、連通元件、標記移除
-scikit-image>=0.22.0     # probabilistic_hough_line（矩形走廊偵測）、measure、morphology
+scipy>=1.18.1            # ndimage：形態學、連通元件、標記移除
+scikit-image>=0.26.0     # probabilistic_hough_line（矩形走廊偵測）、measure、morphology
 # ⚠ 另需系統 tesseract（讀圖左上表格的英文行判項次類型）→ 見 Dockerfile
 
 # 未來擴充
