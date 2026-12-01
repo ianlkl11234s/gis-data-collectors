@@ -1396,6 +1396,17 @@ cdc_dengue_cluster:
   critical: false
   notes: 擋境外 IP；每日 1 次；非流行季整天 0 筆屬預期（不可套 0 筆＝失敗），健康看 23 檔都 200 且 _all 與縣市聯集一致；S3 是唯一歷史正本（來源只給近兩週）
 
+twc_supply_system_monthly:
+  label: 台水主要供水系統月供水戶數與供水量
+  enabled: false  # 預設關；部署後依實況改（見 PR 說明）
+  deployment: pulse_host  # 待驗證 water.gov.tw 是否擋境外 IP；被擋則改 hicloud_vm
+  expected_interval_min: 1440
+  supabase_tables: []  # 不寫 DB：S3 twc_supply_system_monthly/periods/<年>-<月>.csv
+  s3_prefixes:
+    - {prefix: twc_supply_system_monthly/periods/, expected_daily: false}  # 每月換一期才寫新檔，非 archives tar.gz
+  critical: false
+  notes: 來源 data.gov.tw 152911（syst8.csv，只有最新一期，歷史靠逐月留）；同期內容相同略過、被回修則另存 .rev-<sha8>；S3 是唯一歷史正本
+
 cwa_marine_alerts:
   label: 氣象署大潮／長浪警戒
   enabled: true  # 2026-11-22 部署 pulse-host（75ed4b8）

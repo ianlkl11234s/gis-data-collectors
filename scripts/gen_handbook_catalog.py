@@ -106,6 +106,7 @@ SOURCES_DOC = {
     "pla_activity_daily": "gov-misc", "pla_tracks_vectorize": "gov-misc",
     "cdc_public_health_weekly": "gov-misc", "yt_live_video_resolver": "gov-misc",
     "cdc_dengue_cluster": "gov-misc",
+    "twc_supply_system_monthly": "gov-misc",
     "correctional_daily_snapshot": "gov-misc", "animal_adoption": "gov-misc",
     "animal_shelter_outcomes": "gov-misc", "animal_shelter_pressure": "gov-misc",
     "animal_veterinary_clinics": "gov-misc", "animal_licensed_pet_businesses": "gov-misc",

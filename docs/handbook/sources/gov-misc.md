@@ -158,6 +158,14 @@ Foursquare 開放 POI（Hugging Face `foursquare/fsq-os-places`，DuckDB 讀遠�
 - 寫入：不寫 DB。R2 `live/tw/dengue_cluster/latest.geojson`＋`status.json`；S3 `cdc_dengue_cluster/archives/` 是唯一的歷史正本（來源只給近兩週）。
 - 守門：非流行季整天 0 筆是正常的，健康看 23 檔都 200、都是 FeatureCollection、`_all` 與縣市聯集一致。TLS 只放寬 `VERIFY_X509_STRICT`，不關驗證。
 
+### twc_supply_system_monthly
+台水主要供水系統每月供水戶數與供水量（data.gov.tw 152911；`https://www.water.gov.tw/opendata/syst8.csv`，約 141 個系統）（2026-12-01）。
+
+- 頻率／位置：每日 1 次（來源每月才換一期）；`TWC_SUPPLY_SYSTEM_MONTHLY_ENABLED` 預設 false。water.gov.tw 是否擋境外 IP 尚未在 pulse-host 實測，逾時再改走 HiCloud VM。
+- 寫入：不寫 DB。S3 `twc_supply_system_monthly/periods/<西元年>-<月>.csv`（原檔，sha256 在物件 metadata）；來源只給最新一期，S3 是唯一的歷史正本。
+- 冪等：同期已存在且內容相同略過；上游回修同一期則另存 `.rev-<sha8>.csv`，不覆寫。欄位改名、系統數低於 50、年月壞掉都 raise，不寫 0。
+- 注意：舊的一次性匯入表 `public.twc_supply_system_monthly`（gis-platform mig 100）是別條路，本 collector 不碰它。
+
 ## 收這類資料要注意
 
 - ConnectTimeout 先懷疑 IP 被擋；擋雲端 IP 的來源放 VM，主 repo 保留完整實作，Zeabur 端保持關閉，VM 用手動部署並另外看表確認健康。

@@ -4,7 +4,7 @@
 > **自動產生，勿手改**；跑 `python3 scripts/gen_handbook_catalog.py` 重產，`--check` 檢查是否最新（CI：`tests/test_handbook_catalog.py`）。
 > 來源：`collectors/registry.py`、`config.py` 的 `_COLLECTOR_TOGGLES`、`config/cross_layer_map.yaml`、`storage/supabase_tables.py` 的 `TABLE_MAP`、`config/realtime_tables.yaml`。要改內容就改這些來源（備註取自 cross_layer_map 的 notes）。
 
-共 112 筆（含排程 task），production 應在跑 104 筆。
+共 113 筆（含排程 task），production 應在跑 104 筆。
 
 欄位說明：
 
@@ -104,6 +104,7 @@
 | `ripe_atlas_internet_health` | 網路健康 | 5 分 | pulse-host | live.internet_health_source_runs<br>live.internet_health_observations<br>live.internet_health_current | current＋history＋ledger（多表） | 見 retention_policies | [sources/internet-health](sources/internet-health.md#ripe_atlas_internet_health) | 與 cloudflare_radar、ioda_internet_health、ripe_ris_live 共用表（一源壞掉可能被他源新鮮度蓋過）；RIPE Atlas reviewed public ping measurements |
 | `ripe_ris_live` | 網路健康 | 5 分 | pulse-host（長駐 worker） | live.internet_health_source_runs<br>live.internet_health_observations<br>live.internet_health_current | current＋history＋ledger（多表） | 見 retention_policies | [sources/internet-health](sources/internet-health.md#ripe_ris_live) | 長駐 WebSocket worker；與 cloudflare_radar、ioda_internet_health、ripe_atlas_internet_health 共用表（一源壞掉可能被他源新鮮度蓋過）；RIPE RIS Live bounded WebSocket |
 | `cdc_dengue_cluster` | 政府雜項 | 1 日 | VM | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#cdc_dengue_cluster) | 無表級監控；擋境外 IP |
+| `twc_supply_system_monthly` | 政府雜項 | 1 日 | 停用 | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#twc_supply_system_monthly) | 來源 data.gov.tw 152911（syst8.csv，只有最新一期，歷史靠逐月留） |
 | `foursquare_poi` | 政府雜項 | 30 日 | 停用 | reference.foursquare_poi | reference | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#foursquare_poi) | 需 HF_TOKEN |
 | `waste_positions` | 政府雜項 | 2 分 | VM | spatial.waste_positions_realtime | history | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#waste_positions) | critical |
 | `waste_match` | 政府雜項 | 5 分 | 停用 | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#waste_match) |  |
