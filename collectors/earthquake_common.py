@@ -81,22 +81,3 @@ def make_event_id(earthquake_no: Any, origin_time: str, source_type: str) -> str
     if source_type == 'significant' and no != 'NA':
         return no
     return f"{no}-{compact_time(origin_time)}"
-
-
-def with_taipei_tz(value: Any) -> Any:
-    """CWA 的 OriginTime 是不帶時區的台灣時間（'2026-11-30 12:34:56'）。
-
-    直接寫進 timestamptz 欄位會被資料庫當成 UTC，整整晚 8 小時。
-    只補「沒帶時區」的字串（加 +08:00）；已帶時區（Z／±hh:mm）、空值、非字串原樣回傳。
-    """
-    if not isinstance(value, str) or not value.strip():
-        return value
-    s = value.strip()
-    from datetime import datetime
-    try:
-        dt = datetime.fromisoformat(s.replace('Z', '+00:00'))
-    except ValueError:
-        return value  # 看不懂的格式不猜，交給資料庫照舊處理
-    if dt.tzinfo is not None:
-        return value
-    return f"{dt.isoformat(sep=' ')}+08:00"

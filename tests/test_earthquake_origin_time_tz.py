@@ -8,8 +8,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from collectors.earthquake_common import with_taipei_tz
-from storage.supabase_writer import SupabaseWriter
+from storage.supabase_writer import SupabaseWriter, with_taipei_tz
 
 TS = datetime(2026, 11, 30, 5, 0, tzinfo=timezone.utc)
 
