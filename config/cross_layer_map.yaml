@@ -1000,7 +1000,7 @@ pla_tracks_vectorize:
   expected_interval_min: 1440
   supabase_tables: [spatial.pla_tracks, live.pla_activity_items, spatial.pla_tracks_runs]
   s3_prefixes:
-    - {prefix: pla/track_charts/, expected_daily: true}
+    - {prefix: pla/track_charts/, expected_daily: true, archive_lag_days: 2}  # 檔名是通報日、圖通常隔日才抓到；預設 1 天落差易誤報 C 層（COL-PLA-1，待日報觀察）
   critical: false
   notes: >-
     共機航跡示意圖 CV 向量化（非 API collector）。上游 pla_activity_daily 只寫
