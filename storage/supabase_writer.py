@@ -204,6 +204,25 @@ def internet_health_observation_upsert_sql(collector_name: str, observation_cols
     return sql
 
 
+
+def with_taipei_tz(value):
+    """CWA 的 OriginTime 是不帶時區的台灣時間（'2026-11-30 12:34:56'）。
+
+    直接寫進 timestamptz 欄位會被資料庫當成 UTC，整整晚 8 小時。
+    只補「沒帶時區」的字串（加 +08:00）；已帶時區（Z／±hh:mm）、空值、非字串原樣回傳。
+    """
+    if not isinstance(value, str) or not value.strip():
+        return value
+    s = value.strip()
+    try:
+        dt = datetime.fromisoformat(s.replace('Z', '+00:00'))
+    except ValueError:
+        return value  # 看不懂的格式不猜，交給資料庫照舊處理
+    if dt.tzinfo is not None:
+        return value
+    return f"{dt.isoformat(sep=' ')}+08:00"
+
+
 class SupabaseWriter:
     """統一的 Supabase 寫入介面（連線池版本）。
 
@@ -845,7 +864,7 @@ class SupabaseWriter:
                 'epicenter_lat': lat,
                 'epicenter_lng': lng,
                 'location_desc': r.get('epicenter_location', ''),
-                'occurred_at': r.get('origin_time', ts.isoformat()),
+                'occurred_at': with_taipei_tz(r.get('origin_time', ts.isoformat())),
                 'report_type': r.get('source_type', 'felt'),
                 'geom': f'SRID=4326;POINT({lng} {lat})' if lat and lng else None,
                 'raw_data': json.dumps(r, ensure_ascii=False, default=str),
@@ -923,7 +942,7 @@ class SupabaseWriter:
                 'epicenter_lat': lat,
                 'epicenter_lng': lng,
                 'location_desc': '',
-                'occurred_at': r.get('origin_time', ts.isoformat()),
+                'occurred_at': with_taipei_tz(r.get('origin_time', ts.isoformat())),
                 'report_type': 'catalog',
                 'geom': f'SRID=4326;POINT({lng} {lat})' if lat and lng else None,
                 'raw_data': json.dumps(r, ensure_ascii=False, default=str),
@@ -944,7 +963,7 @@ class SupabaseWriter:
                 'epicenter_lat': lat,
                 'epicenter_lng': lng,
                 'location_desc': '',
-                'occurred_at': r.get('origin_time', ts.isoformat()),
+                'occurred_at': with_taipei_tz(r.get('origin_time', ts.isoformat())),
                 'report_type': 'catalog',
                 'geom': f'SRID=4326;POINT({lng} {lat})' if lat and lng else None,
                 'raw_data': json.dumps(r, ensure_ascii=False, default=str),
