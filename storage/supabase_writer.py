@@ -32,6 +32,7 @@ from storage.db import SupabaseConnectionPool, PoolBorrowTimeout, PoolBreakerOpe
 from storage.current_upsert import build_current_upsert_sql
 from storage.supabase_tables import TABLE_MAP
 from storage import marine_write
+from collectors.earthquake_common import with_taipei_tz
 from storage import run_receipt
 from utils import alerting
 from tasks.mini_taipei_publish import (
@@ -845,7 +846,7 @@ class SupabaseWriter:
                 'epicenter_lat': lat,
                 'epicenter_lng': lng,
                 'location_desc': r.get('epicenter_location', ''),
-                'occurred_at': r.get('origin_time', ts.isoformat()),
+                'occurred_at': with_taipei_tz(r.get('origin_time', ts.isoformat())),
                 'report_type': r.get('source_type', 'felt'),
                 'geom': f'SRID=4326;POINT({lng} {lat})' if lat and lng else None,
                 'raw_data': json.dumps(r, ensure_ascii=False, default=str),
@@ -923,7 +924,7 @@ class SupabaseWriter:
                 'epicenter_lat': lat,
                 'epicenter_lng': lng,
                 'location_desc': '',
-                'occurred_at': r.get('origin_time', ts.isoformat()),
+                'occurred_at': with_taipei_tz(r.get('origin_time', ts.isoformat())),
                 'report_type': 'catalog',
                 'geom': f'SRID=4326;POINT({lng} {lat})' if lat and lng else None,
                 'raw_data': json.dumps(r, ensure_ascii=False, default=str),
@@ -944,7 +945,7 @@ class SupabaseWriter:
                 'epicenter_lat': lat,
                 'epicenter_lng': lng,
                 'location_desc': '',
-                'occurred_at': r.get('origin_time', ts.isoformat()),
+                'occurred_at': with_taipei_tz(r.get('origin_time', ts.isoformat())),
                 'report_type': 'catalog',
                 'geom': f'SRID=4326;POINT({lng} {lat})' if lat and lng else None,
                 'raw_data': json.dumps(r, ensure_ascii=False, default=str),
