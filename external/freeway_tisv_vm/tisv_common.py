@@ -71,7 +71,6 @@ def cfg() -> dict:
         "motc20_cms_interval": int(e.get("MOTC20_CMS_SAMPLE_MINUTES", e.get("MOTC20_SAMPLE_MINUTES", "10"))),
         "motc20_vd_interval": int(e.get("MOTC20_VD_SAMPLE_MINUTES", e.get("MOTC20_SAMPLE_MINUTES", "10"))),
         "motc20_catchup_days": int(e.get("MOTC20_CATCHUP_DAYS", "7")),
-        "allow_empty_index": e.get("R2_ALLOW_EMPTY_INDEX", "0") == "1",
     }
 
 
@@ -196,7 +195,6 @@ class Client:
         其他錯誤累計，連續 MAX_CONSECUTIVE_ERRORS 次丟 TooManyErrors；每次失敗睡 RETRY_SLEEP_S 後重試同網址。
         """
         while True:
-            self._quiet_wait()
             with open(self.lock_path, "a+") as lf:
                 fcntl.flock(lf, fcntl.LOCK_EX)
                 try:
@@ -208,6 +206,7 @@ class Client:
                                self.last_by_url.get(url, 0) + SAME_URL_INTERVAL_S - self.clock())
                     if wait > 0:
                         self.sleep(wait)
+                    self._quiet_wait()   # 拿到鎖、節流睡完之後才檢查：睡的時候可能跨進 04:20
                     status, body, headers, err = None, b"", {}, None
                     try:
                         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})

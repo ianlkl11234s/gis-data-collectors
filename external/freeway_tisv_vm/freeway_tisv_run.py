@@ -29,7 +29,8 @@ import tisv_common as T  # noqa: E402
 
 
 RECEIPT_NAMES = {"tdcs": "freeway_tdcs", "replay": "freeway_gantry_replay", "freeway_motc20": "freeway_motc20",
-                 "archive": "freeway_tisv_archive"}   # motc20_backfill 不寫收據（一次性）
+                 "archive": "freeway_tisv_archive",
+                 "motc20_backfill": "freeway_motc20_backfill"}   # 回補獨立名稱，不列入 health_report DEFAULT_TARGETS
 
 
 def _finish(name: str, ok: bool, detail: str, records: int = 0, source_date: str | None = None, expected_min: int = 1440) -> int:
@@ -46,6 +47,12 @@ def _finish(name: str, ok: bool, detail: str, records: int = 0, source_date: str
     return 0 if ok else 1
 
 
+def _busy(name: str, why: str) -> int:
+    """鎖被占用：印一行 ok（health_report 的 success_pattern 才不會因為回補佔鎖整天沒成功行而紅燈）並寫收據；
+    detail 帶 busy-skipped 好辨識。真正卡住會由執行中那支的 FAILED／滯留告警抓到。"""
+    return _finish(name, True, f"busy-skipped: {why}")
+
+
 def _s3(c):
     return T.s3_client(c) if c["bucket"] else None
 
@@ -56,8 +63,7 @@ def cmd_tdcs(c, a) -> int:
     rc = 0
     with T.JobLock(c["state"], "tdcs") as lock:
         if not lock.ok:
-            logging.info("tdcs: busy（上一輪還在跑），略過")
-            return 0
+            return _busy("tdcs", "上一輪或手動 replay 還在跑")
         client = T.Client(c["state"])
         s3 = _s3(c)
         try:
@@ -71,7 +77,10 @@ def cmd_tdcs(c, a) -> int:
             tdcs.save_state(c, st)
             rc |= _finish("tdcs", False, f"{type(e).__name__}: {e}")
         tdcs.save_state(c, st)
-        rc |= _replay(c, st, now, client, a)
+        if rc == 0:
+            rc |= _replay(c, st, now, client, a)
+        else:
+            logging.warning("replay: 略過（本輪 tdcs 抓取失敗，原始檔可能不齊）")
         tdcs.save_state(c, st)
     return rc
 
@@ -93,10 +102,9 @@ def _replay(c, st, now, client, a, dry_run=False, init=False) -> int:
 
 def cmd_replay(c, a) -> int:
     st = tdcs.load_state(c)
-    with T.JobLock(c["state"], "replay") as lock:
+    with T.JobLock(c["state"], "tdcs") as lock:   # 與 tdcs 同一把鎖（tdcs 內建 replay、兩邊都改同一份 state 與 R2 index）
         if not lock.ok:
-            logging.info("replay: busy，略過")
-            return 0
+            return _busy("replay", "tdcs 或另一個 replay 還在跑")
         rc = _replay(c, st, T.now(), T.Client(c["state"]), a, dry_run=a.dry_run, init=a.init)
         if not a.dry_run:
             tdcs.save_state(c, st)
@@ -108,13 +116,15 @@ def cmd_motc20(c, a) -> int:
     st = motc20.load_state(c)
     backfill = bool(a.backfill_start)
     with T.JobLock(c["state"], "motc20") as lock:
+        name = "motc20_backfill" if backfill else "freeway_motc20"
         if not lock.ok:
-            logging.info("motc20: busy（回補或上一輪還在跑），略過")
-            return 0
+            if backfill:
+                logging.info("motc20_backfill: busy（每日任務或另一個回補在跑），略過")
+                return 0
+            return _busy(name, "回補或上一輪還在跑")
         client = T.Client(c["state"])
         s3 = _s3(c)
         days = motc20.backfill_days(a.backfill_start, a.backfill_end) if backfill else motc20.daily_days(c, st, now)
-        name = "motc20_backfill" if backfill else "motc20"
 
         def _term(*_):
             raise KeyboardInterrupt
@@ -122,16 +132,16 @@ def cmd_motc20(c, a) -> int:
         try:
             res = motc20.run_days(client, c, days, st, now, s3=s3, archive_each=backfill)
             ok = res["failed"] == 0
-            return _finish("freeway_motc20" if not backfill else name, ok,
+            return _finish(name, ok,
                            f"days={len(days)} {res} requests={client.n} bytes={client.bytes}", records=client.n,
                            source_date=days[-1] if days else None)
         except KeyboardInterrupt:
             logging.warning(f"{name}: 中斷（可續跑；已完成的日子記在 state/motc20_state.json）")
             return 130
         except T.TooManyErrors as e:
-            return _finish("freeway_motc20", False, f"連續失敗，停手：{e}")
+            return _finish(name, False, f"連續失敗，停手：{e}")
         except Exception as e:  # noqa: BLE001
-            return _finish("freeway_motc20", False, f"{type(e).__name__}: {e}")
+            return _finish(name, False, f"{type(e).__name__}: {e}")
 
 
 def cmd_archive(c, a) -> int:
@@ -140,18 +150,22 @@ def cmd_archive(c, a) -> int:
     now = T.now()
     s3 = _s3(c)
     rc = 0
-    st = tdcs.load_state(c)
-    try:
-        r1 = tdcs.archive_pass(s3, c, st, now)
-        tdcs.save_state(c, st)
-        ms = motc20.load_state(c)
-        r2 = motc20.archive_pass(s3, c, ms, now)
-        detail = f"tdcs={r1['archived']} blocked={len(r1['blocked'])} motc20={r2['archived']}"
-        if r1["blocked"]:
-            logging.warning("archive blocked: " + "; ".join(r1["blocked"][:10]))
-        rc = _finish("archive", r1["failed"] == 0 and r2["failed"] == 0, detail)
-    except Exception as e:  # noqa: BLE001
-        rc = _finish("archive", False, f"{type(e).__name__}: {e}")
+    # 歸檔會刪本機檔：和 tdcs（含 replay）、motc20 同時跑會刪到正在讀寫的目錄，所以兩把鎖都要拿到
+    with T.JobLock(c["state"], "tdcs") as l1, T.JobLock(c["state"], "motc20") as l2:
+        if not (l1.ok and l2.ok):
+            return _busy("archive", "tdcs 或 motc20（含回補）還在跑，下次再歸檔")
+        st = tdcs.load_state(c)
+        try:
+            r1 = tdcs.archive_pass(s3, c, st, now)
+            tdcs.save_state(c, st)
+            ms = motc20.load_state(c)
+            r2 = motc20.archive_pass(s3, c, ms, now)
+            detail = f"tdcs={r1['archived']} blocked={len(r1['blocked'])} motc20={r2['archived']}"
+            if r1["blocked"]:
+                logging.warning("archive blocked: " + "; ".join(r1["blocked"][:10]))
+            rc = _finish("archive", r1["failed"] == 0 and r2["failed"] == 0, detail)
+        except Exception as e:  # noqa: BLE001
+            rc = _finish("archive", False, f"{type(e).__name__}: {e}")
     return rc
 
 

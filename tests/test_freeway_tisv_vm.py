@@ -409,6 +409,13 @@ def _write_slots(c, day, product, edition, n_slots, make_row):
         (base / f"TDCS_{product}_{day}_{key}.csv.gz").write_bytes(_csv(make_row(ts)))
 
 
+def _mark_final(c, st, day, products):
+    """只寫狀態與 manifest（不寫檔案），讓 tdcs.day_final 為真。"""
+    for p in products:
+        st["fetch"].setdefault(p, {})[day] = {"status": "folder"}
+        T.save_json(D.pdir(c, p, day) / "manifest.json", _man(p, day, D.expected_keys(p)))
+
+
 def _mk_day(c, day, edition, n=20):
     _write_slots(c, day, "M05A", edition, n, lambda ts: [[ts, "01F0001S", "01F0002S", 31, 90, 10], [ts, "01F0001S", "01F0002S", 5, 70, 0]])
     _write_slots(c, day, "M03A", edition, n, lambda ts: [[ts.replace("/", "-"), "01F0001S", "S", 31, 12]])
@@ -487,6 +494,7 @@ def test_run_refuses_unreadable_or_missing_index_and_publishes_in_order(tmp_path
     r2 = FakeS3({"freeway-gantry/v1/index.json": json.dumps(seed).encode(),
                  "freeway-gantry/v1/network/pairs.abc.geojson": json.dumps(
                      {"features": [{"properties": {"pair": "01F0001S-01F0002S"}}]}).encode()})
+    _mark_final(c, st, "20261201", ("M03A", "M05A"))
     out = R.run(c, r2, st, now, days=["20261201"])
     assert out["days_in_index"] == 2 and out["warnings"] == []
     assert r2.puts[-1] == "freeway-gantry/v1/index.json"        # index 最後
@@ -521,3 +529,152 @@ def test_gantry_table_change_compares_content_not_name(tmp_path):
     cl2 = client(tmp_path, {T.GANTRY_TABLE_URL: "國道別,x\n1,3\n".encode()})
     cl2.last_by_url.clear()
     assert "變動" in R.check_gantry_table(cl2, c)
+
+
+# ---------- 審查修正（1～7）----------
+def test_fix1_replay_not_final_when_raw_slots_incomplete(tmp_path, monkeypatch):
+    """抓到一半停手：只有 20 格更新版、沒有即時版格子 → 以前會標 final=True，之後不重建且放行刪本機。"""
+    monkeypatch.setenv("R2_BUCKET", "bk")
+    c = make_cfg(tmp_path)
+    _mk_day(c, "20261201", "revised", n=20)
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    # 目錄頁看過但格子不齊（只有前 20 格有更新版）
+    keys = D.expected_keys("M05A")
+    for p in ("M03A", "M05A"):
+        st["fetch"][p] = {"20261201": {"status": "folder"}}
+        T.save_json(D.pdir(c, p, "20261201") / "manifest.json", _man(p, "20261201", keys[:20]))
+    seed = {"network": {}, "days": []}
+    r2 = FakeS3({"freeway-gantry/v1/index.json": json.dumps(seed).encode()})
+    R.run(c, r2, st, datetime(2026, 12, 12, tzinfo=TZ), days=["20261201"])
+    assert st["replay_published"]["20261201"]["final"] is False
+    assert D.archive_pass(FakeS3(), c, st, NOW)["archived"] == 0
+
+
+def test_fix1_tdcs_fetch_failure_skips_replay(tmp_path, monkeypatch, caplog):
+    import freeway_tisv_run as RUN
+    monkeypatch.setenv("FREEWAY_ROOT", str(tmp_path / "root"))
+    monkeypatch.delenv("S3_BUCKET", raising=False)
+    called = []
+    monkeypatch.setattr(RUN, "_replay", lambda *a, **k: called.append(1) or 0)
+    monkeypatch.setattr(T, "report_receipt", lambda *a, **k: None)
+
+    def boom(*a, **k):
+        raise T.TooManyErrors("HTTP 503")
+    monkeypatch.setattr(D, "fetch_window", boom)
+    assert RUN.main(["tdcs"]) == 1
+    assert called == []
+
+
+def test_fix2_missing_before_revision_does_not_count():
+    keys = D.expected_keys("M05A")
+    man = _man("M05A", "20261201", keys[1:])
+    man["files"][keys[0]] = {"missing_at": "2026-12-02T10:00:00+08:00"}    # D+1：更新版（D+3）還沒覆寫就 404
+    assert not D.product_final(man, "M05A", "20261201", NOW)
+    man["files"][keys[0]] = {"missing_at": "2026-12-12T07:00:00+08:00"}
+    assert D.product_final(man, "M05A", "20261201", NOW)
+
+
+def test_fix2_failed_pass_does_not_update_index_checked_at(tmp_path):
+    c = make_cfg(tmp_path)
+    day = "20261128"
+    now = datetime(2026, 12, 8, 8, 0, tzinfo=TZ)
+    idx = "".join(f'<a href="{h:02d}/">{h:02d}/</a></td><td align="right">2026-12-02 04:30  </td>' for h in range(24))
+    routes = {f"{T.TDCS_URL}/M07A/{day}/": ("<tr><td>" + idx).encode()}   # 檔案全 404 以外的錯誤：不給 route → 404；改丟 503
+    cl = client(tmp_path, routes)
+
+    def boom(req, timeout):
+        if req.full_url.endswith("/"):
+            return Resp(routes[req.full_url])
+        raise urllib.error.HTTPError(req.full_url, 503, "x", {}, None)
+    cl.opener = boom
+    cl.sleep = lambda s: None
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    with pytest.raises(T.TooManyErrors):
+        D.fetch_day(cl, c, "M07A", day, st, now)
+    man = T.load_json(D.pdir(c, "M07A", day) / "manifest.json", {})
+    assert "index_checked_at" not in man
+    assert not D.product_final(man, "M07A", day, now)
+
+
+def _run_main(monkeypatch, tmp_path, argv, receipts, keep_bucket=False):
+    import freeway_tisv_run as RUN
+    monkeypatch.setenv("FREEWAY_ROOT", str(tmp_path / "root"))
+    if not keep_bucket:
+        monkeypatch.delenv("S3_BUCKET", raising=False)
+    monkeypatch.setattr(T, "report_receipt", lambda name, ok, **k: receipts.append((name, ok)))
+    return RUN.main(argv)
+
+
+def test_fix3_daily_motc20_busy_writes_ok_receipt(tmp_path, monkeypatch, caplog):
+    caplog.set_level("INFO")
+    receipts = []
+    c = T.cfg()
+    state = tmp_path / "root" / "state"
+    with T.JobLock(state, "motc20") as held:       # 回補佔著鎖
+        assert held.ok
+        monkeypatch.setenv("FREEWAY_ROOT", str(tmp_path / "root"))
+        assert _run_main(monkeypatch, tmp_path, ["motc20"], receipts) == 0
+    assert receipts == [("freeway_motc20", True)]
+    assert any("freeway_motc20: ok busy-skipped" in r.message for r in caplog.records)
+
+
+def test_fix3_backfill_failure_uses_own_receipt_name(tmp_path, monkeypatch):
+    receipts = []
+
+    def boom(*a, **k):
+        raise T.TooManyErrors("HTTP 503")
+    monkeypatch.setattr(M, "run_days", boom)
+    rc = _run_main(monkeypatch, tmp_path, ["motc20", "--backfill-start", "2026-06-02", "--backfill-end", "2026-06-03"], receipts)
+    assert rc == 1 and receipts == [("freeway_motc20_backfill", False)]
+
+
+def test_fix4_unused_env_removed():
+    assert "R2_ALLOW_EMPTY_INDEX" not in (APP / "README.md").read_text(encoding="utf-8")
+    assert "R2_ALLOW_EMPTY_INDEX" not in (APP / "tisv_common.py").read_text(encoding="utf-8")
+    assert "allow_empty_index" not in T.cfg()
+
+
+def test_fix5_archive_busy_when_tdcs_or_motc20_running(tmp_path, monkeypatch):
+    monkeypatch.setenv("S3_BUCKET", "b")
+    import freeway_tisv_run as RUN
+    called = []
+    monkeypatch.setattr(RUN, "_s3", lambda c: FakeS3())
+    monkeypatch.setattr(D, "archive_pass", lambda *a, **k: called.append(1) or {"archived": 0, "blocked": [], "failed": 0})
+    receipts = []
+    state = tmp_path / "root" / "state"
+    for job in ("tdcs", "motc20"):
+        with T.JobLock(state, job) as held:
+            assert held.ok
+            assert _run_main(monkeypatch, tmp_path, ["archive"], receipts, keep_bucket=True) == 0
+    assert called == []
+
+
+def test_fix6_manual_replay_uses_tdcs_lock(tmp_path, monkeypatch):
+    import freeway_tisv_run as RUN
+    called = []
+    monkeypatch.setattr(RUN, "_replay", lambda *a, **k: called.append(1) or 0)
+    receipts = []
+    with T.JobLock(tmp_path / "root" / "state", "tdcs") as held:
+        assert held.ok
+        assert _run_main(monkeypatch, tmp_path, ["replay", "--dry-run"], receipts) == 0
+    assert called == []
+
+
+def test_fix7_quiet_window_checked_after_throttle_sleep(tmp_path):
+    """節流睡完才跨進 04:20 時，請求不能在窗內發出（舊版只在拿鎖前檢查）。"""
+    t = [datetime(2026, 12, 2, 4, 19, 58, tzinfo=TZ).timestamp()]
+    sent = []
+
+    def sleep(s):
+        t[0] += s
+
+    def opener(req, timeout):
+        sent.append(datetime.fromtimestamp(t[0], TZ))
+        return Resp(b"ok")
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "throttle.last").write_text(repr(t[0]))        # 剛有人發過請求 → 要再等 3 秒
+    cl = T.Client(state, opener=opener, sleep=sleep, clock=lambda: t[0],
+                  now_fn=lambda: datetime.fromtimestamp(t[0], TZ), quiet=True)
+    cl.get("http://x/y")
+    assert sent and not T.in_quiet_window(sent[0]) and sent[0].hour == 5

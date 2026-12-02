@@ -63,7 +63,7 @@ archive：資料日 +5 天起、六表每一格都是更新版（定稿）→ �
 - 收據：`SUPABASE_DB_URL`（沒設只是不寫收據）
 - 目錄：`DATA_DIR`（預設 `/var/lib/freeway-tisv/data`）、`STATE_DIR`、`FREEWAY_ROOT`
 - 保留：`ARCHIVE_RETENTION_DAYS`（health_report 滯留檢查讀它，建議 10）、`TDCS_LOCAL_KEEP_DAYS`（預設 0＝歸檔核對後立刻刪）、`TDCS_M06A_LOCAL_KEEP_DAYS`（預設 0）
-- 開關／量：`TDCS_M06A_ENABLED`（預設 1）、`M06A_MEMBER_COMPRESSION`（xz／gz，預設 xz）、`TDCS_LOOKBACK_DAYS`（預設 35）、`MOTC20_SAMPLE_MINUTES`（預設 10）、`MOTC20_CMS_SAMPLE_MINUTES`、`MOTC20_VD_SAMPLE_MINUTES`、`MOTC20_CATCHUP_DAYS`（預設 7）、`R2_ALLOW_EMPTY_INDEX`（只有首次種子才設 1）
+- 開關／量：`TDCS_M06A_ENABLED`（預設 1）、`M06A_MEMBER_COMPRESSION`（xz／gz，預設 xz）、`TDCS_LOOKBACK_DAYS`（預設 35）、`MOTC20_SAMPLE_MINUTES`（預設 10）、`MOTC20_CMS_SAMPLE_MINUTES`、`MOTC20_VD_SAMPLE_MINUTES`、`MOTC20_CATCHUP_DAYS`（預設 7）
 
 ## 部署步驟（站主同意後）
 1. 本機：`bash external/freeway_tisv_vm/deploy.sh`（打包，只印 scp/ssh 指令）→ scp 到 VM → `sudo tar -xzf … -C /tmp && sudo bash /tmp/freeway_tisv/setup_vm.sh`（裝檔、建目錄；不裝 cron、不覆蓋環境檔）。

@@ -94,7 +94,9 @@ def product_final(man: dict, product: str, day: str, now: datetime) -> bool:
         hmt = hours.get(key[:2])
         if hmt is None:
             continue
-        if "missing_at" in have and datetime.fromisoformat(hmt) >= rev:
+        # 404 只在「官方已覆寫更新版之後」才算數：missing_at 與小時夾 mtime 都要晚於覆寫時點
+        if "missing_at" in have and datetime.fromisoformat(have["missing_at"]) >= rev + timedelta(hours=5) \
+                and datetime.fromisoformat(hmt) >= rev:
             continue
         return False
     return any_revised
@@ -184,8 +186,8 @@ def fetch_day(client, c: dict, product: str, day: str, st: dict, now: datetime) 
                 got += 1
                 if got % 24 == 0:
                     T.save_json(mpath, man)
+        man["index_checked_at"] = stamp   # 只有整輪跑完才更新；中途失敗不能讓「看過目錄頁」變成定稿依據
     finally:
-        man["index_checked_at"] = now.isoformat(timespec="seconds")
         man["hour_folder_mtime"] = {k.rstrip("/"): v.isoformat(timespec="minutes") for k, v in sorted(hours.items())}
         T.save_json(mpath, man)
         shutil.rmtree(pdir(c, product, day) / "_incoming", ignore_errors=True)

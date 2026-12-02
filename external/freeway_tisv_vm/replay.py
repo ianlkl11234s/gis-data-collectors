@@ -343,9 +343,11 @@ def run(c: dict, r2, st: dict, now: datetime, client=None, init: bool = False, d
                       CacheControl="public, max-age=300",
                       Body=json.dumps(idx, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
         for b in built:
-            if b["entry"]["meta"] in chosen or any(d["date"] == b["entry"]["date"] and not d["provisional"] for d in idx["days"]):
-                day = b["entry"]["date"].replace("-", "")
-                st["replay_published"][day] = {"stem": b["stem"], "final": not b["entry"]["provisional"]}
+            day = b["entry"]["date"].replace("-", "")
+            # 定稿 = 沒有即時版格子，而且原始檔齊（M03A／M05A 每格都有更新版或官方確實沒有）。
+            # 只看前者會把「抓到一半停手」的日子標成 final：之後不重建、又放行刪本機原始檔。
+            complete = tdcs.day_final(c, day, ("M03A", "M05A"), st, now)
+            st["replay_published"][day] = {"stem": b["stem"], "final": (not b["entry"]["provisional"]) and complete}
     for w in warnings:
         log.warning(f"NETWORK_STALE: {w}")
     return {"built": len(built), "uploaded_files": uploaded, "days_in_index": len(idx["days"]),
