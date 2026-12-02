@@ -23,6 +23,7 @@ import requests
 import config
 from .base import BaseCollector
 from .earthquake_common import safe_float
+from storage.supabase_writer import with_taipei_tz
 
 
 class EarthquakeCatalogCollector(BaseCollector):
@@ -89,7 +90,8 @@ class EarthquakeCatalogCollector(BaseCollector):
                         "SELECT count(*) FROM live.earthquake_events "
                         "WHERE report_type = 'catalog' "
                         "  AND occurred_at >= %s AND occurred_at <= %s",
-                        (min_time, max_time),
+                        # 寫入時 occurred_at 已補 +08:00（with_taipei_tz），查詢邊界必須同口徑
+                        (with_taipei_tz(min_time), with_taipei_tz(max_time)),
                     )
                     row = cur.fetchone()
                     return int(row[0]) if row else 0

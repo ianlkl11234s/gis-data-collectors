@@ -87,3 +87,20 @@ def test_registered_and_default_off():
     assert config.TWC_SUPPLY_SYSTEM_MONTHLY_ENABLED is False
     names = COLLECTOR_REGISTRY if isinstance(COLLECTOR_REGISTRY, dict) else {e.cls.name: e for e in COLLECTOR_REGISTRY}
     assert "twc_supply_system_monthly" in names
+
+
+def test_fetch_retries_transient_5xx_with_backoff():
+    """water.gov.tw 短暫 503/連線錯誤不應讓整輪失敗：adapter 的 Retry 要對 GET 的 5xx 重試並 backoff。"""
+    c = mod.TwcSupplySystemMonthlyCollector()
+    r = c._session.get_adapter(mod.SOURCE_URL).max_retries
+    assert r.is_retry("GET", 503) and r.is_retry("GET", 429)
+    assert not r.is_retry("GET", 404)
+    nxt = r.increment(method="GET", url="/x").increment(method="GET", url="/x")
+    assert nxt.get_backoff_time() > 0
+
+
+def test_fetch_retry_is_bounded_and_still_fails_terminally():
+    c = mod.TwcSupplySystemMonthlyCollector()
+    r = c._session.get_adapter(mod.SOURCE_URL).max_retries
+    assert 0 < r.total <= 5 and r.backoff_factor > 0 and 503 in r.status_forcelist
+    assert r.raise_on_status is False  # 耗盡後交給 raise_for_status，錯誤照舊上報

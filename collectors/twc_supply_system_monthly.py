@@ -18,6 +18,8 @@ import re
 from datetime import datetime
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 import config
 from collectors.base import BaseCollector, TAIPEI_TZ
@@ -72,6 +74,16 @@ class TwcSupplySystemMonthlyCollector(BaseCollector):
         super().__init__()
         self._session = requests.Session()
         self._session.headers.update({"User-Agent": "GIS-DataCollectors/1.0 (twc-supply-system-monthly)"})
+        retry = Retry(
+            total=config.TWC_SUPPLY_SYSTEM_MONTHLY_HTTP_RETRIES,
+            connect=config.TWC_SUPPLY_SYSTEM_MONTHLY_HTTP_RETRIES,
+            read=config.TWC_SUPPLY_SYSTEM_MONTHLY_HTTP_RETRIES,
+            backoff_factor=0.8,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=frozenset(("GET",)),
+            raise_on_status=False,  # 重試耗盡後由 raise_for_status 照舊回報失敗
+        )
+        self._session.mount("https://", HTTPAdapter(max_retries=retry))
         self._s3 = None
 
     def _s3_storage(self):
