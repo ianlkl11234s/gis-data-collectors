@@ -81,6 +81,13 @@ def test_roc_dates_compare_after_conversion():
 
 
 # ── 文字與個資 ─────────────────────────────────────────────────────────
+def test_scrub_keeps_time_ranges_and_case_numbers():
+    for s in ["0800 2200-0600", "08002200-0600", "0900-1700", "TLCC2025001741", "114年0801號"]:
+        assert RE.scrub(s) == s
+    assert RE.scrub("洽(02)2345-6789#12") == "洽〔電話已略〕"
+    assert RE.scrub("07-123-4567") == "〔電話已略〕"
+
+
 def test_scrub_removes_phones_and_truncates():
     assert "〔電話已略〕" in RE.scrub("洽 0912-345-678 與 02-2928-2999")
     assert RE.scrub("x" * 200).endswith("…") and len(RE.scrub("x" * 200)) == 121
