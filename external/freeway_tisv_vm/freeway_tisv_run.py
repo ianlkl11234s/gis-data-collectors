@@ -88,8 +88,8 @@ def cmd_tdcs(c, a) -> int:
 def _replay(c, st, now, client, a, dry_run=False, init=False) -> int:
     r2 = T.r2_client()
     if r2 is None:
-        logging.info("replay: skipped（沒有 R2_* 環境變數）")
-        return 0
+        # 未設 R2（種子完成前刻意不給）：印 ok 行，health_report 才不會天天報 replay 沒成功
+        return _finish("replay", True, "skipped（沒有 R2_* 環境變數，未發布）")
     try:
         s = replay.run(c, r2, st, now, client=client, init=init or getattr(a, "init", False), dry_run=dry_run)
         detail = f"built={s['built']} uploaded={s['uploaded_files']} days_in_index={s['days_in_index']} final_through={s['final_through']}"
