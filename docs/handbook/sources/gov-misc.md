@@ -151,6 +151,13 @@ Foursquare 開放 POI（Hugging Face `foursquare/fsq-os-places`，DuckDB 讀遠�
 - 精度：只有臺北給座標（精確／站方模糊點），其他來源靠路名對照表給路段中點（`road`，不是事發地），對不到降行政區級，不猜。
 - 已知坑：原始回應含隱私欄位（臺北隱藏點、新北救護車軌跡），落地前就剔除；解析器先找表頭／容器，版面改了算「解析失敗」，不會變成 0 筆；宜蘭、澎湖、臺東常態 0 筆。來源細節在 analytics `docs/topic-research/realtime_incidents/`；部署與保護措施見該目錄 README。
 
+### road_excavation
+道路挖掘施工：公路局申挖 KML（20 個縣市檔）、臺北市今日施工、新北道路挖掘全量＋即時、臺中當日施工、屏東、高雄（data.gov.tw 96513／145614／122989／177913／105203／177357／127967）。**只有 VM 版**（`external/road_excavation_vm/`），解析在 `utils/road_excavation.py`，主 repo 沒有 collector；[collectors.md](../collectors.md) 以排程 task 列出（`NON_COLLECTOR_TASKS`）。
+
+- 頻率／位置：HiCloud VM，cron 每 30 分鐘（:23／:53，不排 00:53／01:23／03:23）；25 個抓取單位各有間隔（北市／新北／臺中 30 分、公路局 2 小時且先 HEAD、屏東／高雄 6 小時）。寫 `live.road_excavation_spans`（期間表）、`live.road_excavation_source_status`（gis-platform migration 585，公開 RPC `get_road_excavation_day`）。
+- 寫入：只寫有變化的版本（新段、內容變更、消失／過期），內容沒變不寫；開著的列 `last_seen_at` 為 NULL，「仍看得到」看 source_status.last_ok_at；抓取失敗不寫、不關。保留 37 天。
+- 已知坑：公路局縣市檔名用「台」、「臺」開頭 404；KML 面＋點成對、有完全重複的面；北市日期是 `115/12/02` 斜線格式、主幾何在 Positions；新北全量與即時要聯集；臺中同許可證多面；來源面在 6 位小數下可能退化成細縫（降成線／點）；個資欄（承辦人、電話、申請人姓名、臺中／新北工程名稱）落地前剔除，申請／施工單位用組織字樣反向白名單。VM 資源防護見該目錄 README。
+
 ### freeway_tdcs
 高公局「交通資料庫」`tisvcloud.freeway.gov.tw`：TDCS 門架統計 M03A～M08A（官方只留 35 天）與路況標準 2.0 的 CMS 看板文字、VD 逐車道抽樣（2026-12-02 PR #258，**尚未部署**）。**只有 VM 版**（`external/freeway_tisv_vm/`），主 repo 沒有 collector；[collectors.md](../collectors.md) 以排程 task 列出（`NON_COLLECTOR_TASKS`）。
 

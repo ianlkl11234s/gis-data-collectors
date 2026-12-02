@@ -1,0 +1,644 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2"><Document><name>道路挖掘即時資訊</name>
+<Folder><name>新竹市,省道台68線,</name>
+<Placemark><name>路段:2k+600 到 2k+800</name><description><![CDATA[<html><body>
+<table bgcolor=#ffffff border=1 width='100%'>
+ <tr><td colspan=4 align='center'>案件基本資料</td></tr>
+ <tr>
+  <td width=100>縣市別</td><td>新竹市&nbsp;</td>
+  <td width=100>路線別</td><td>省道台68線&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>起點樁位</td><td>2k+600&nbsp;</td>
+  <td width=100>終點樁位</td><td>4k+650&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請事宜</td><td>地下通過台68線，埋設自來水管，電話 0233445566&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工地點說明</td><td colspan=3>橋下&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准期間起</td><td>1150618&nbsp;</td>
+  <td width=100>核准期間訖</td><td>1161217&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准時段起</td><td>09&nbsp;</td>
+  <td width=100>核准時段訖</td><td>16&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>展延期間起</td><td>&nbsp;</td>
+  <td width=100>展延期間訖</td><td>&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准文號</td><td>&nbsp;</td>
+  <td width=100>管線種類</td><td>自來水&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請挖掘單位</td><td>台灣自來水股份有限公司北區工程處&nbsp;</td>
+  <td width=100>申請單位電話</td><td>0229282999&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>單位連絡人</td><td>王小明&nbsp;</td>
+  <td width=100>連絡人電話</td><td>0912345678&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>監造單位電話</td><td>033618240&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工單位</td><td>盛河營造&nbsp;</td>
+  <td width=100>施工單位電話</td><td>035367339&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>長度</td><td>200.00&nbsp;</td>
+  <td width=100>寬度</td><td>1.20&nbsp;</td>
+ </tr>
+</table></body></html>]]></description><Polygon><outerBoundaryIs><LinearRing><coordinates>120.9,24.8,0 120.9004,24.8,0 120.9004,24.8004,0 120.9,24.8004,0 120.9,24.8,0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+<Placemark><name>路段:2k+600 到 2k+800</name><description><![CDATA[<html><body>
+<table bgcolor=#ffffff border=1 width='100%'>
+ <tr><td colspan=4 align='center'>案件基本資料</td></tr>
+ <tr>
+  <td width=100>縣市別</td><td>新竹市&nbsp;</td>
+  <td width=100>路線別</td><td>省道台68線&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>起點樁位</td><td>2k+600&nbsp;</td>
+  <td width=100>終點樁位</td><td>4k+650&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請事宜</td><td>地下通過台68線，埋設自來水管，電話 0233445566&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工地點說明</td><td colspan=3>橋下&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准期間起</td><td>1150618&nbsp;</td>
+  <td width=100>核准期間訖</td><td>1161217&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准時段起</td><td>09&nbsp;</td>
+  <td width=100>核准時段訖</td><td>16&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>展延期間起</td><td>&nbsp;</td>
+  <td width=100>展延期間訖</td><td>&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准文號</td><td>&nbsp;</td>
+  <td width=100>管線種類</td><td>自來水&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請挖掘單位</td><td>台灣自來水股份有限公司北區工程處&nbsp;</td>
+  <td width=100>申請單位電話</td><td>0229282999&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>單位連絡人</td><td>王小明&nbsp;</td>
+  <td width=100>連絡人電話</td><td>0912345678&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>監造單位電話</td><td>033618240&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工單位</td><td>盛河營造&nbsp;</td>
+  <td width=100>施工單位電話</td><td>035367339&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>長度</td><td>200.00&nbsp;</td>
+  <td width=100>寬度</td><td>1.20&nbsp;</td>
+ </tr>
+</table></body></html>]]></description><Point><coordinates>120.9,24.8,0</coordinates></Point></Placemark>
+<Placemark><name>路段:2k+600 到 2k+800</name><description><![CDATA[<html><body>
+<table bgcolor=#ffffff border=1 width='100%'>
+ <tr><td colspan=4 align='center'>案件基本資料</td></tr>
+ <tr>
+  <td width=100>縣市別</td><td>新竹市&nbsp;</td>
+  <td width=100>路線別</td><td>省道台68線&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>起點樁位</td><td>2k+600&nbsp;</td>
+  <td width=100>終點樁位</td><td>4k+650&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請事宜</td><td>地下通過台68線，埋設自來水管，電話 0233445566&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工地點說明</td><td colspan=3>橋下&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准期間起</td><td>1150618&nbsp;</td>
+  <td width=100>核准期間訖</td><td>1161217&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准時段起</td><td>09&nbsp;</td>
+  <td width=100>核准時段訖</td><td>16&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>展延期間起</td><td>&nbsp;</td>
+  <td width=100>展延期間訖</td><td>&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准文號</td><td>&nbsp;</td>
+  <td width=100>管線種類</td><td>自來水&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請挖掘單位</td><td>台灣自來水股份有限公司北區工程處&nbsp;</td>
+  <td width=100>申請單位電話</td><td>0229282999&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>單位連絡人</td><td>王小明&nbsp;</td>
+  <td width=100>連絡人電話</td><td>0912345678&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>監造單位電話</td><td>033618240&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工單位</td><td>盛河營造&nbsp;</td>
+  <td width=100>施工單位電話</td><td>035367339&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>長度</td><td>200.00&nbsp;</td>
+  <td width=100>寬度</td><td>1.20&nbsp;</td>
+ </tr>
+</table></body></html>]]></description><Polygon><outerBoundaryIs><LinearRing><coordinates>120.9,24.8,0 120.9004,24.8,0 120.9004,24.8004,0 120.9,24.8004,0 120.9,24.8,0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+<Placemark><name>路段:2k+600 到 2k+800</name><description><![CDATA[<html><body>
+<table bgcolor=#ffffff border=1 width='100%'>
+ <tr><td colspan=4 align='center'>案件基本資料</td></tr>
+ <tr>
+  <td width=100>縣市別</td><td>新竹市&nbsp;</td>
+  <td width=100>路線別</td><td>省道台68線&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>起點樁位</td><td>2k+600&nbsp;</td>
+  <td width=100>終點樁位</td><td>4k+650&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請事宜</td><td>地下通過台68線，埋設自來水管，電話 0233445566&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工地點說明</td><td colspan=3>橋下&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准期間起</td><td>1150618&nbsp;</td>
+  <td width=100>核准期間訖</td><td>1161217&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准時段起</td><td>09&nbsp;</td>
+  <td width=100>核准時段訖</td><td>16&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>展延期間起</td><td>&nbsp;</td>
+  <td width=100>展延期間訖</td><td>&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准文號</td><td>&nbsp;</td>
+  <td width=100>管線種類</td><td>自來水&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請挖掘單位</td><td>台灣自來水股份有限公司北區工程處&nbsp;</td>
+  <td width=100>申請單位電話</td><td>0229282999&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>單位連絡人</td><td>王小明&nbsp;</td>
+  <td width=100>連絡人電話</td><td>0912345678&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>監造單位電話</td><td>033618240&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工單位</td><td>盛河營造&nbsp;</td>
+  <td width=100>施工單位電話</td><td>035367339&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>長度</td><td>200.00&nbsp;</td>
+  <td width=100>寬度</td><td>1.20&nbsp;</td>
+ </tr>
+</table></body></html>]]></description><Point><coordinates>120.9,24.8,0</coordinates></Point></Placemark>
+<Placemark><name>路段:2k+800 到 3k+000</name><description><![CDATA[<html><body>
+<table bgcolor=#ffffff border=1 width='100%'>
+ <tr><td colspan=4 align='center'>案件基本資料</td></tr>
+ <tr>
+  <td width=100>縣市別</td><td>新竹市&nbsp;</td>
+  <td width=100>路線別</td><td>省道台68線&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>起點樁位</td><td>2k+600&nbsp;</td>
+  <td width=100>終點樁位</td><td>4k+650&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請事宜</td><td>地下通過台68線，埋設自來水管，電話 0233445566&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工地點說明</td><td colspan=3>橋下&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准期間起</td><td>1150618&nbsp;</td>
+  <td width=100>核准期間訖</td><td>1161217&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准時段起</td><td>09&nbsp;</td>
+  <td width=100>核准時段訖</td><td>16&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>展延期間起</td><td>&nbsp;</td>
+  <td width=100>展延期間訖</td><td>&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准文號</td><td>&nbsp;</td>
+  <td width=100>管線種類</td><td>自來水&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請挖掘單位</td><td>台灣自來水股份有限公司北區工程處&nbsp;</td>
+  <td width=100>申請單位電話</td><td>0229282999&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>單位連絡人</td><td>王小明&nbsp;</td>
+  <td width=100>連絡人電話</td><td>0912345678&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>監造單位電話</td><td>033618240&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工單位</td><td>盛河營造&nbsp;</td>
+  <td width=100>施工單位電話</td><td>035367339&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>長度</td><td>200.00&nbsp;</td>
+  <td width=100>寬度</td><td>1.20&nbsp;</td>
+ </tr>
+</table></body></html>]]></description><Polygon><outerBoundaryIs><LinearRing><coordinates>120.902,24.8,0 120.9024,24.8,0 120.9024,24.8004,0 120.902,24.8004,0 120.902,24.8,0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+<Placemark><name>路段:2k+800 到 3k+000</name><description><![CDATA[<html><body>
+<table bgcolor=#ffffff border=1 width='100%'>
+ <tr><td colspan=4 align='center'>案件基本資料</td></tr>
+ <tr>
+  <td width=100>縣市別</td><td>新竹市&nbsp;</td>
+  <td width=100>路線別</td><td>省道台68線&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>起點樁位</td><td>2k+600&nbsp;</td>
+  <td width=100>終點樁位</td><td>4k+650&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請事宜</td><td>地下通過台68線，埋設自來水管，電話 0233445566&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工地點說明</td><td colspan=3>橋下&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准期間起</td><td>1150618&nbsp;</td>
+  <td width=100>核准期間訖</td><td>1161217&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准時段起</td><td>09&nbsp;</td>
+  <td width=100>核准時段訖</td><td>16&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>展延期間起</td><td>&nbsp;</td>
+  <td width=100>展延期間訖</td><td>&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准文號</td><td>&nbsp;</td>
+  <td width=100>管線種類</td><td>自來水&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請挖掘單位</td><td>台灣自來水股份有限公司北區工程處&nbsp;</td>
+  <td width=100>申請單位電話</td><td>0229282999&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>單位連絡人</td><td>王小明&nbsp;</td>
+  <td width=100>連絡人電話</td><td>0912345678&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>監造單位電話</td><td>033618240&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工單位</td><td>盛河營造&nbsp;</td>
+  <td width=100>施工單位電話</td><td>035367339&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>長度</td><td>200.00&nbsp;</td>
+  <td width=100>寬度</td><td>1.20&nbsp;</td>
+ </tr>
+</table></body></html>]]></description><Point><coordinates>120.902,24.8,0</coordinates></Point></Placemark>
+</Folder>
+<Folder><name>過期案</name>
+<Placemark><name>路段:1k 到 2k</name><description><![CDATA[<html><body>
+<table bgcolor=#ffffff border=1 width='100%'>
+ <tr><td colspan=4 align='center'>案件基本資料</td></tr>
+ <tr>
+  <td width=100>縣市別</td><td>新竹市&nbsp;</td>
+  <td width=100>路線別</td><td>省道台68線&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>起點樁位</td><td>1k+000&nbsp;</td>
+  <td width=100>終點樁位</td><td>2k+000&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請事宜</td><td>架空線地下化&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工地點說明</td><td colspan=3>橋下&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准期間起</td><td>1150101&nbsp;</td>
+  <td width=100>核准期間訖</td><td>1150630&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准時段起</td><td>09&nbsp;</td>
+  <td width=100>核准時段訖</td><td>16&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>展延期間起</td><td>&nbsp;</td>
+  <td width=100>展延期間訖</td><td>&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准文號</td><td>&nbsp;</td>
+  <td width=100>管線種類</td><td>電力&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請挖掘單位</td><td>台灣電力股份有限公司&nbsp;</td>
+  <td width=100>申請單位電話</td><td>0229282999&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>單位連絡人</td><td>王小明&nbsp;</td>
+  <td width=100>連絡人電話</td><td>0912345678&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>監造單位電話</td><td>033618240&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工單位</td><td>某某電機&nbsp;</td>
+  <td width=100>施工單位電話</td><td>035367339&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>長度</td><td>200.00&nbsp;</td>
+  <td width=100>寬度</td><td>1.20&nbsp;</td>
+ </tr>
+</table></body></html>]]></description><Polygon><outerBoundaryIs><LinearRing><coordinates>120.91,24.81,0 120.9104,24.81,0 120.9104,24.810399999999998,0 120.91,24.810399999999998,0 120.91,24.81,0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+<Placemark><name>路段:1k 到 2k</name><description><![CDATA[<html><body>
+<table bgcolor=#ffffff border=1 width='100%'>
+ <tr><td colspan=4 align='center'>案件基本資料</td></tr>
+ <tr>
+  <td width=100>縣市別</td><td>新竹市&nbsp;</td>
+  <td width=100>路線別</td><td>省道台68線&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>起點樁位</td><td>1k+000&nbsp;</td>
+  <td width=100>終點樁位</td><td>2k+000&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請事宜</td><td>架空線地下化&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工地點說明</td><td colspan=3>橋下&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准期間起</td><td>1150101&nbsp;</td>
+  <td width=100>核准期間訖</td><td>1150630&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准時段起</td><td>09&nbsp;</td>
+  <td width=100>核准時段訖</td><td>16&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>展延期間起</td><td>&nbsp;</td>
+  <td width=100>展延期間訖</td><td>&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准文號</td><td>&nbsp;</td>
+  <td width=100>管線種類</td><td>電力&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請挖掘單位</td><td>台灣電力股份有限公司&nbsp;</td>
+  <td width=100>申請單位電話</td><td>0229282999&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>單位連絡人</td><td>王小明&nbsp;</td>
+  <td width=100>連絡人電話</td><td>0912345678&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>監造單位電話</td><td>033618240&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工單位</td><td>某某電機&nbsp;</td>
+  <td width=100>施工單位電話</td><td>035367339&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>長度</td><td>200.00&nbsp;</td>
+  <td width=100>寬度</td><td>1.20&nbsp;</td>
+ </tr>
+</table></body></html>]]></description><Point><coordinates>120.91,24.81,0</coordinates></Point></Placemark>
+</Folder>
+<Folder><name>未開工與展延</name>
+<Placemark><name>路段:5k</name><description><![CDATA[<html><body>
+<table bgcolor=#ffffff border=1 width='100%'>
+ <tr><td colspan=4 align='center'>案件基本資料</td></tr>
+ <tr>
+  <td width=100>縣市別</td><td>台中市&nbsp;</td>
+  <td width=100>路線別</td><td>省道台3線&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>起點樁位</td><td>5k+000&nbsp;</td>
+  <td width=100>終點樁位</td><td>5k+500&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請事宜</td><td>埋設光纜&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工地點說明</td><td colspan=3>橋下&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准期間起</td><td>1161201&nbsp;</td>
+  <td width=100>核准期間訖</td><td>1170301&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准時段起</td><td>09&nbsp;</td>
+  <td width=100>核准時段訖</td><td>16&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>展延期間起</td><td>&nbsp;</td>
+  <td width=100>展延期間訖</td><td>&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准文號</td><td>&nbsp;</td>
+  <td width=100>管線種類</td><td>電信&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請挖掘單位</td><td>中華電信股份有限公司&nbsp;</td>
+  <td width=100>申請單位電話</td><td>0229282999&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>單位連絡人</td><td>王小明&nbsp;</td>
+  <td width=100>連絡人電話</td><td>0912345678&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>監造單位電話</td><td>033618240&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工單位</td><td>陳大華&nbsp;</td>
+  <td width=100>施工單位電話</td><td>035367339&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>長度</td><td>200.00&nbsp;</td>
+  <td width=100>寬度</td><td>1.20&nbsp;</td>
+ </tr>
+</table></body></html>]]></description><Polygon><outerBoundaryIs><LinearRing><coordinates>120.7,24.2,0 120.7004,24.2,0 120.7004,24.2004,0 120.7,24.2004,0 120.7,24.2,0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+<Placemark><name>路段:5k</name><description><![CDATA[<html><body>
+<table bgcolor=#ffffff border=1 width='100%'>
+ <tr><td colspan=4 align='center'>案件基本資料</td></tr>
+ <tr>
+  <td width=100>縣市別</td><td>台中市&nbsp;</td>
+  <td width=100>路線別</td><td>省道台3線&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>起點樁位</td><td>5k+000&nbsp;</td>
+  <td width=100>終點樁位</td><td>5k+500&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請事宜</td><td>埋設光纜&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工地點說明</td><td colspan=3>橋下&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准期間起</td><td>1161201&nbsp;</td>
+  <td width=100>核准期間訖</td><td>1170301&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准時段起</td><td>09&nbsp;</td>
+  <td width=100>核准時段訖</td><td>16&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>展延期間起</td><td>&nbsp;</td>
+  <td width=100>展延期間訖</td><td>&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准文號</td><td>&nbsp;</td>
+  <td width=100>管線種類</td><td>電信&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請挖掘單位</td><td>中華電信股份有限公司&nbsp;</td>
+  <td width=100>申請單位電話</td><td>0229282999&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>單位連絡人</td><td>王小明&nbsp;</td>
+  <td width=100>連絡人電話</td><td>0912345678&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>監造單位電話</td><td>033618240&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工單位</td><td>陳大華&nbsp;</td>
+  <td width=100>施工單位電話</td><td>035367339&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>長度</td><td>200.00&nbsp;</td>
+  <td width=100>寬度</td><td>1.20&nbsp;</td>
+ </tr>
+</table></body></html>]]></description><Point><coordinates>120.7,24.2,0</coordinates></Point></Placemark>
+<Placemark><name>路段:6k</name><description><![CDATA[<html><body>
+<table bgcolor=#ffffff border=1 width='100%'>
+ <tr><td colspan=4 align='center'>案件基本資料</td></tr>
+ <tr>
+  <td width=100>縣市別</td><td>台中市&nbsp;</td>
+  <td width=100>路線別</td><td>省道台3線&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>起點樁位</td><td>6k+000&nbsp;</td>
+  <td width=100>終點樁位</td><td>6k+500&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請事宜</td><td>埋設瓦斯管&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工地點說明</td><td colspan=3>橋下&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准期間起</td><td>1150101&nbsp;</td>
+  <td width=100>核准期間訖</td><td>1150630&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准時段起</td><td>09&nbsp;</td>
+  <td width=100>核准時段訖</td><td>16&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>展延期間起</td><td>&nbsp;</td>
+  <td width=100>展延期間訖</td><td>1161231&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准文號</td><td>&nbsp;</td>
+  <td width=100>管線種類</td><td>瓦斯&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請挖掘單位</td><td>大台中天然氣股份有限公司&nbsp;</td>
+  <td width=100>申請單位電話</td><td>0229282999&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>單位連絡人</td><td>王小明&nbsp;</td>
+  <td width=100>連絡人電話</td><td>0912345678&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>監造單位電話</td><td>033618240&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工單位</td><td>王小二&nbsp;</td>
+  <td width=100>施工單位電話</td><td>035367339&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>長度</td><td>200.00&nbsp;</td>
+  <td width=100>寬度</td><td>1.20&nbsp;</td>
+ </tr>
+</table></body></html>]]></description><Polygon><outerBoundaryIs><LinearRing><coordinates>120.71,24.21,0 120.71039999999999,24.21,0 120.71039999999999,24.2104,0 120.71,24.2104,0 120.71,24.21,0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>
+<Placemark><name>路段:6k</name><description><![CDATA[<html><body>
+<table bgcolor=#ffffff border=1 width='100%'>
+ <tr><td colspan=4 align='center'>案件基本資料</td></tr>
+ <tr>
+  <td width=100>縣市別</td><td>台中市&nbsp;</td>
+  <td width=100>路線別</td><td>省道台3線&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>起點樁位</td><td>6k+000&nbsp;</td>
+  <td width=100>終點樁位</td><td>6k+500&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請事宜</td><td>埋設瓦斯管&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工地點說明</td><td colspan=3>橋下&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准期間起</td><td>1150101&nbsp;</td>
+  <td width=100>核准期間訖</td><td>1150630&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准時段起</td><td>09&nbsp;</td>
+  <td width=100>核准時段訖</td><td>16&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>展延期間起</td><td>&nbsp;</td>
+  <td width=100>展延期間訖</td><td>1161231&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>核准文號</td><td>&nbsp;</td>
+  <td width=100>管線種類</td><td>瓦斯&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>申請挖掘單位</td><td>大台中天然氣股份有限公司&nbsp;</td>
+  <td width=100>申請單位電話</td><td>0229282999&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>單位連絡人</td><td>王小明&nbsp;</td>
+  <td width=100>連絡人電話</td><td>0912345678&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>監造單位電話</td><td>033618240&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>施工單位</td><td>王小二&nbsp;</td>
+  <td width=100>施工單位電話</td><td>035367339&nbsp;</td>
+ </tr>
+ <tr>
+  <td width=100>長度</td><td>200.00&nbsp;</td>
+  <td width=100>寬度</td><td>1.20&nbsp;</td>
+ </tr>
+</table></body></html>]]></description><Point><coordinates>120.71,24.21,0</coordinates></Point></Placemark>
+</Folder></Document></kml>

@@ -1385,6 +1385,23 @@ fire119:
     cron 每分鐘一次、runner 內 1／2／5 分鐘分頻；只寫有變化的列，last_seen_at 每 30 分鐘批次推（新鮮度看它）。
     站主限定（gated_layers）；VM 版不寫 collector_status，健康看 source_health.json（health_report）。
 
+road_excavation:
+  label: 道路挖掘施工（公路局＋北市／新北／臺中／屏東／高雄）
+  enabled: false  # 部署前 false（migration 585 套用、VM 部署並驗證首輪後改 true）
+  deployment: hicloud_vm
+  expected_interval_min: 30
+  supabase_tables:
+    - live.road_excavation_spans
+    - live.road_excavation_source_status
+  s3_prefixes:
+    - {prefix: road_excavation/archives/, expected_daily: true, archive_lag_days: 3}  # archive_road_excavation.py 只歸檔 today-3 以前（ARCHIVE_RETENTION_DAYS=3）
+  critical: false
+  notes: >-
+    VM 專用（external/road_excavation_vm/），解析邏輯 utils/road_excavation.py，列在 sync_cross_layer_map.NON_COLLECTOR_TASKS。
+    cron 每 30 分鐘（:23／:53，不排 00:53／01:23／03:23）；25 個抓取單位各有間隔（北市／新北／臺中 30 分、公路局 2 小時先 HEAD、屏東／高雄 6 小時）。
+    只寫有變化的版本（期間表）；開著的列 last_seen_at 為 NULL，「仍看得到」看 live.road_excavation_source_status.last_ok_at。
+    公開圖層 roadExcavation（RPC get_road_excavation_day）；個資欄落地前剔除；VM 版不寫 collector_status，健康看 source_health.json。
+
 cdc_dengue_cluster:
   label: 疾管署近兩週本土登革熱聚集區
   enabled: true  # 2026-11-22 部署 HiCloud VM（external/tw_live_snapshots_vm/，cron 15:13）

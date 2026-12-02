@@ -253,6 +253,8 @@ archive_py_covered:
   # s3_prefixes 為空 → 列在此處會讓 Robot B 跳過 = 該表零備份。移除後改由
   # Robot B 每日 snapshot 備份（週更表，非週四後一天多為 skipped_empty_day 屬預期）。
   - live.fire119_incidents         # fire119 (HiCloud VM external/fire119_vm), migration 555 待套用；S3 正本 fire119/archives/
+  - live.road_excavation_spans         # road_excavation (HiCloud VM external/road_excavation_vm), migration 585 待套用；S3 正本 road_excavation/archives/
+  - live.road_excavation_source_status # road_excavation (HiCloud VM)，24 列覆寫小表，不備份
   - live.pbs_road_events           # fire119 (HiCloud VM external/fire119_vm), migration 555 待套用；S3 正本 pbs_road_events/archives/
   # Spatial schema (waste GPS on HiCloud VM)
   - spatial.waste_positions_realtime   # waste_positions (HiCloud VM), 8-day retention

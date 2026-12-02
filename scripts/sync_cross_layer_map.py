@@ -73,7 +73,8 @@ HICLOUD_VM_COLLECTORS = frozenset({
 # need cross-layer inventory and health ownership.
 # fire119：HiCloud VM 專用 runner（external/fire119_vm/），主 repo 沒有 collector／toggle。
 # freeway_*：HiCloud VM 專用 runner（external/freeway_tisv_vm/），只歸檔 S3、不經 BaseCollector。
-NON_COLLECTOR_TASKS = frozenset({"gfw_hourly_publish", "fire119", "freeway_tdcs", "freeway_tdcs_m06a", "freeway_motc20"})
+# road_excavation：HiCloud VM 專用 runner（external/road_excavation_vm/），解析邏輯在 utils/road_excavation.py，沒有 BaseCollector／toggle。
+NON_COLLECTOR_TASKS = frozenset({"gfw_hourly_publish", "fire119", "road_excavation", "freeway_tdcs", "freeway_tdcs_m06a", "freeway_motc20"})
 
 # 自動管理區塊的標記（用來判斷是否已寫過區塊標頭，維持冪等）
 _AUTO_SECTION_MARKER = "# 自動同步補回（scripts/sync_cross_layer_map.py）"
