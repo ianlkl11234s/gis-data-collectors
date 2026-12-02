@@ -151,6 +151,19 @@ Foursquare 開放 POI（Hugging Face `foursquare/fsq-os-places`，DuckDB 讀遠�
 - 精度：只有臺北給座標（精確／站方模糊點），其他來源靠路名對照表給路段中點（`road`，不是事發地），對不到降行政區級，不猜。
 - 已知坑：原始回應含隱私欄位（臺北隱藏點、新北救護車軌跡），落地前就剔除；解析器先找表頭／容器，版面改了算「解析失敗」，不會變成 0 筆；宜蘭、澎湖、臺東常態 0 筆。來源細節在 analytics `docs/topic-research/realtime_incidents/`；部署與保護措施見該目錄 README。
 
+### freeway_tdcs
+高公局「交通資料庫」`tisvcloud.freeway.gov.tw`：TDCS 門架統計 M03A～M08A（官方只留 35 天）與路況標準 2.0 的 CMS 看板文字、VD 逐車道抽樣（2026-12-02 PR #258，**尚未部署**）。**只有 VM 版**（`external/freeway_tisv_vm/`），主 repo 沒有 collector；[collectors.md](../collectors.md) 以排程 task 列出（`NON_COLLECTOR_TASKS`）。
+
+- 頻率／位置：HiCloud VM；tdcs 每日 06:11、motc20 每日 01:17、歸檔 03:41。不寫 Supabase；原始檔歸檔 S3（`freeway_tdcs/archives/`、`freeway_tdcs_m06a/archives/`、`freeway_motc20/archives/`），M05A＋M03A 車速資料包寫 R2 `freeway-gantry/v1/`。
+- 寫入：資料日 +5 天六表都是更新版才歸檔（不覆寫、大小核對後刪本機）；M06A 另包。
+- 已知坑：M06A～M08A 版別不能用 12 小時規則；不完整的日子不自動歸檔；路網由 analytics 發布，收集器只告警。細節見該目錄 README。
+
+### freeway_tdcs_m06a
+TDCS M06A 旅次路徑（逐趟，約 134 MB gz／天）：與 `freeway_tdcs` 同一支 runner，站主 12-02 決定另包歸檔 `freeway_tdcs_m06a/archives/YYYY-MM-DD.tar`（外層不壓，成員 `.csv.xz`），不寫 R2。`TDCS_M06A_ENABLED`、本機保留天數可設；30 天轉深層封存。
+
+### freeway_motc20
+路況標準 2.0 CMS 看板文字（`CMSLive`）與 VD 偵測器逐車道（`VDLive`）：每日抓前一天，每 10 分取一檔（間隔可設）加靜態檔，原樣 `.xml.gz` 歸檔 `freeway_motc20/archives/`；`motc20 --backfill-start/--backfill-end` 可回補（2026-06-02～12-01），舊到新、可續跑。實際檔名先抓目錄頁解析，不假設分鐘存在。
+
 ### cdc_dengue_cluster
 疾管署近兩週本土登革熱病例聚集區（data.gov.tw 179291；22 縣市檔＋`DengueCluster_all.json`）（2026-11-21 B8；2026-11-22 部署）。
 
