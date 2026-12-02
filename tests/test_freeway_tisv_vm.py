@@ -496,7 +496,8 @@ def test_run_refuses_unreadable_or_missing_index_and_publishes_in_order(tmp_path
                      {"features": [{"properties": {"pair": "01F0001S-01F0002S"}}]}).encode()})
     _mark_final(c, st, "20261201", ("M03A", "M05A"))
     out = R.run(c, r2, st, now, days=["20261201"])
-    assert out["days_in_index"] == 2 and out["warnings"] == []
+    # 種子日 2026-10-21 在 R2 沒有 meta／bin（假資料），塞車量補不出來 → 只該有這一則警告，路網沒有警告
+    assert out["days_in_index"] == 2 and all("塞車量欄位算不出來" in w for w in out["warnings"])
     assert r2.puts[-1] == "freeway-gantry/v1/index.json"        # index 最後
     assert all(k.startswith("freeway-gantry/v1/days/") for k in r2.puts[:-1]) and len(r2.puts) == 3
     assert st["replay_published"]["20261201"]["final"] is True
@@ -684,3 +685,113 @@ def test_fix7_quiet_window_checked_after_throttle_sleep(tmp_path):
                   now_fn=lambda: datetime.fromtimestamp(t[0], TZ), quiet=True)
     cl.get("http://x/y")
     assert sent and not T.in_quiet_window(sent[0]) and sent[0].hour == 5
+
+
+# ---------- 每日塞車量（congested_km_h；契約見 analytics frontend-contract.md）----------
+PFX = "freeway-gantry/v1/"
+PAIR = "01F0001S-01F0002S"
+
+
+def _slow_day(c, day, speed, n=20):
+    _write_slots(c, day, "M05A", "revised", n, lambda ts: [[ts, "01F0001S", "01F0002S", 31, speed, 10]])
+    _write_slots(c, day, "M03A", "revised", n, lambda ts: [[ts.replace("/", "-"), "01F0001S", "S", 31, 12]])
+
+
+def _pairs_fc(length_m=2400, kind="same"):
+    return {"features": [{"properties": {"pair": PAIR, "length_m": length_m, "kind": kind}}]}
+
+
+def _seed_r2(day_obj, fc=None, with_fields=False):
+    """R2 上已有 day_obj（build_day 的結果）與只含該日的 index；舊 index 沒有塞車量欄位。"""
+    e = dict(day_obj["entry"])
+    for k in ("congested_km_h", "congested_pair_slots", "congested_km_h_cross", "congested_pair_slots_cross", "congested_slots_no_length"):
+        e.pop(k, None)
+    objs = {PFX + "index.json": json.dumps({"network": {"pairs": {"path": "network/p.geojson"}}, "days": [e]}).encode(),
+            PFX + e["meta"]: day_obj["meta_bytes"], PFX + e["bin"]: day_obj["bin_bytes"]}
+    if fc is not None:
+        objs[PFX + "network/p.geojson"] = json.dumps(fc).encode()
+    return FakeS3(objs)
+
+
+def test_congestion_summary_threshold_units_and_missing():
+    import numpy as np
+    sp = np.array([[39, 40, 255, 0], [10, 10, 10, 255]], dtype=np.uint8)
+    out = R.congestion_summary(sp, ["a", "b"], {"a": (6.0, "same"), "b": (1.2, "same")})
+    assert out["congested_pair_slots"] == 5                                   # 39、0、10×3；40 與 255 不算
+    assert out["congested_km_h"] == round(6.0 * 2 * 5 / 60 + 1.2 * 3 * 5 / 60, 2)
+    assert out["congested_pair_slots_cross"] == 0 and out["congested_km_h_cross"] == 0
+    assert R.congestion_summary(sp, ["a", "b"], {"a": (6.0, "same")})["congested_slots_no_length"] == 3
+    x = R.congestion_summary(sp, ["a", "b"], {"a": (6.0, "same"), "b": (1.2, "cross")})   # cross 排除、另列
+    assert x["congested_pair_slots"] == 2 and x["congested_pair_slots_cross"] == 3
+    assert x["congested_km_h"] == round(6.0 * 2 * 5 / 60, 2) and x["congested_km_h_cross"] == round(1.2 * 3 * 5 / 60, 2)
+    none = R.congestion_summary(sp, ["a", "b"], None)                         # 長度讀不到：不可寫 0
+    assert none["congested_km_h"] is None and none["congested_pair_slots"] == 5
+
+
+def test_build_day_entry_has_congestion_fields_and_meta_unchanged(tmp_path):
+    c = make_cfg(tmp_path)
+    _slow_day(c, "20261201", 30)
+    b = R.build_day(c, "20261201", datetime(2026, 12, 12, tzinfo=TZ), lengths=R.pair_lengths(_pairs_fc()))
+    e = b["entry"]
+    assert e["congested_pair_slots"] == 20 and e["congested_slots_no_length"] == 0
+    assert e["congested_km_h"] == round(2.4 * 20 * 5 / 60, 2)
+    assert "congested_km_h" not in json.loads(b["meta_bytes"])               # meta 是 immutable，欄位只放 index
+    assert R.build_day(c, "20261201", lengths=None)["entry"]["congested_km_h"] is None
+
+
+def test_run_backfills_old_r2_days_from_their_bin_and_fills_km_when_lengths_arrive(tmp_path, monkeypatch):
+    monkeypatch.setenv("R2_BUCKET", "bk")
+    c = make_cfg(tmp_path)
+    _slow_day(c, "20261120", 30)
+    old = R.build_day(c, "20261120")
+    now = datetime(2026, 12, 12, tzinfo=TZ)
+    # 1) 路網檔讀不到：格數照算、km_h 為 None（不是 0），並有警告；舊日子不會被丟
+    r2 = _seed_r2(old, fc=None)
+    out = R.run(c, r2, {"fetch": {}, "archived": {}, "replay_published": {}}, now, days=[])
+    d = json.loads(r2.objs[PFX + "index.json"])["days"][0]
+    assert d["congested_pair_slots"] == 20 and d["congested_km_h"] is None and out["warnings"]
+    # 2) 路網檔出現：同一天從 R2 的 bin 回算 km_h（本機沒有原始檔也行）
+    r2.objs[PFX + "network/p.geojson"] = json.dumps(_pairs_fc()).encode()
+    out = R.run(c, r2, {"fetch": {}, "archived": {}, "replay_published": {}}, now, days=[])
+    d = json.loads(r2.objs[PFX + "index.json"])["days"][0]
+    assert d["congested_km_h"] == round(2.4 * 20 * 5 / 60, 2) and out["warnings"] == []
+    # 3) 已有欄位就不再讀 bin：把 bin 弄壞也不報錯
+    r2.objs[PFX + old["entry"]["bin"]] = b"broken"
+    assert R.run(c, r2, {"fetch": {}, "archived": {}, "replay_published": {}}, now, days=[])["warnings"] == []
+
+
+def test_run_keeps_remote_entry_but_adds_fields_when_both_final_and_equal(tmp_path, monkeypatch):
+    monkeypatch.setenv("R2_BUCKET", "bk")
+    c = make_cfg(tmp_path)
+    _slow_day(c, "20261201", 30)
+    remote_day = R.build_day(c, "20261201")
+    remote_day["entry"]["meta"] = "days/20261201.remote.json"             # analytics 版：同缺格數 → 保留 R2 版
+    remote_day["entry"]["bin"] = "days/20261201.remote.bin.gz"
+    r2 = _seed_r2(remote_day, fc=_pairs_fc())
+    R.run(c, r2, {"fetch": {}, "archived": {}, "replay_published": {}}, datetime(2026, 12, 12, tzinfo=TZ), days=["20261201"])
+    d = json.loads(r2.objs[PFX + "index.json"])["days"][0]
+    assert d["meta"] == "days/20261201.remote.json" and d["congested_km_h"] == round(2.4 * 20 * 5 / 60, 2)
+
+
+def test_run_enrich_failure_keeps_entry_and_warns(tmp_path, monkeypatch):
+    monkeypatch.setenv("R2_BUCKET", "bk")
+    c = make_cfg(tmp_path)
+    _slow_day(c, "20261120", 30)
+    old = R.build_day(c, "20261120")
+    r2 = _seed_r2(old, fc=_pairs_fc())
+    del r2.objs[PFX + old["entry"]["bin"]]                                  # bin 不在 R2
+    out = R.run(c, r2, {"fetch": {}, "archived": {}, "replay_published": {}}, datetime(2026, 12, 12, tzinfo=TZ), days=[])
+    d = json.loads(r2.objs[PFX + "index.json"])["days"][0]
+    assert "congested_km_h" not in d and any("塞車量欄位算不出來" in w for w in out["warnings"])
+
+
+def test_run_excludes_cross_pairs_from_main_number(tmp_path, monkeypatch):
+    monkeypatch.setenv("R2_BUCKET", "bk")
+    c = make_cfg(tmp_path)
+    _slow_day(c, "20261120", 30)
+    old = R.build_day(c, "20261120")
+    r2 = _seed_r2(old, fc=_pairs_fc(kind="cross"))
+    R.run(c, r2, {"fetch": {}, "archived": {}, "replay_published": {}}, datetime(2026, 12, 12, tzinfo=TZ), days=[])
+    d = json.loads(r2.objs[PFX + "index.json"])["days"][0]
+    assert d["congested_km_h"] == 0 and d["congested_pair_slots"] == 0
+    assert d["congested_pair_slots_cross"] == 20 and d["congested_km_h_cross"] == round(2.4 * 20 * 5 / 60, 2)
