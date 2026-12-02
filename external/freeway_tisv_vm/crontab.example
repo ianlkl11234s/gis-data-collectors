@@ -1,0 +1,11 @@
+# ─── freeway_tisv cron BEGIN ───
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# motc20 CMS／VD 抽樣：每日 01:17 抓前一天（約 290 次請求、約 20 分鐘；漏掉的日子自動補）。錯開 moa 00:53。
+17 1 * * * cd /opt/freeway-tisv && /usr/bin/timeout -k 60 14400 /usr/bin/python3 ./freeway_tisv_run.py motc20 >> /var/log/freeway-tisv/collect.log 2>&1
+# 歸檔：03:41（03:00–03:37 已被 ship／waste／isohe／immigration／cdc／moa／tw-live／taipower／fire119／wra 用掉）。避開官方 04:20–05:00 打包時段。
+41 3 * * * cd /opt/freeway-tisv && /usr/bin/timeout -k 60 10800 /usr/bin/python3 ./freeway_tisv_run.py archive >> /var/log/freeway-tisv/archive.log 2>&1
+# TDCS 六表＋車速資料包：每日 06:11（官方更新版 04:20–05:00 覆寫完）。
+# 一天約 2,700 次請求、純節流 2 小時多；首次補 35 天要一兩天，timeout 到了下一天接續（可續跑）。
+11 6 * * * cd /opt/freeway-tisv && /usr/bin/timeout -k 120 86400 /usr/bin/python3 ./freeway_tisv_run.py tdcs >> /var/log/freeway-tisv/collect.log 2>&1
+# ─── freeway_tisv cron END ───

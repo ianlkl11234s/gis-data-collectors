@@ -1,0 +1,523 @@
+"""HiCloud VM 高公局交通資料庫收集器（external/freeway_tisv_vm/）離線測試：不連網、不碰 S3／R2、不讀 .env。"""
+import gzip
+import io
+import json
+import sys
+import urllib.error
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "external" / "freeway_tisv_vm"
+FIX = ROOT / "tests" / "fixtures" / "freeway_tisv"
+sys.path.insert(0, str(ROOT / "external" / "vm_common"))
+sys.path.insert(0, str(APP))
+import motc20 as M  # noqa: E402
+import replay as R  # noqa: E402
+import tdcs as D  # noqa: E402
+import tisv_common as T  # noqa: E402
+
+TZ = T.TZ
+
+
+# ---------- 假 S3／opener ----------
+class FakeS3:
+    def __init__(self, existing=None):
+        self.objs = dict(existing or {})
+        self.puts = []
+
+    def head_object(self, Bucket, Key):
+        from botocore.exceptions import ClientError
+        if Key not in self.objs:
+            raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
+        return {"ContentLength": len(self.objs[Key])}
+
+    def upload_file(self, path, Bucket, Key, ExtraArgs=None):
+        self.objs[Key] = Path(path).read_bytes()
+        self.puts.append(Key)
+
+    def put_object(self, Bucket, Key, Body, **kw):
+        self.objs[Key] = Body
+        self.puts.append(Key)
+
+    def get_object(self, Bucket, Key):
+        from botocore.exceptions import ClientError
+        if Key not in self.objs:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return {"Body": io.BytesIO(self.objs[Key])}
+
+
+class Resp:
+    def __init__(self, body=b"", headers=None, status=200):
+        self.status, self.headers, self._b = status, headers or {}, io.BytesIO(body)
+
+    def read(self, n=-1):
+        return self._b.read(n)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def make_opener(routes, log):
+    def opener(req, timeout):
+        url = req.full_url
+        log.append(url)
+        v = routes.get(url)
+        if v is None:
+            raise urllib.error.HTTPError(url, 404, "nf", {}, None)
+        return v if isinstance(v, Resp) else Resp(v)
+    return opener
+
+
+def make_cfg(tmp_path, **env):
+    c = T.cfg()
+    c.update({"data": tmp_path / "data", "state": tmp_path / "state", "work": tmp_path / "work", "bucket": "b"})
+    c.update(env)
+    return c
+
+
+def client(tmp_path, routes, log=None):
+    clock = [1000.0]
+    log = log if log is not None else []
+    cl = T.Client(tmp_path / "state", opener=make_opener(routes, log), sleep=lambda s: clock.__setitem__(0, clock[0] + s),
+                  clock=lambda: clock[0], quiet=False)
+    cl.log_urls = log
+    return cl
+
+
+# ---------- 目錄頁解析、抽樣 ----------
+def test_parse_index_cms_vd_fixture():
+    cms = T.parse_index((FIX / "cms_index.html").read_text(encoding="utf-8"))
+    assert "CMSLive_0158.xml.gz" in cms and "CMS_0000.xml.gz" in cms
+    assert cms["CMS_0000.xml.gz"] == datetime(2026, 12, 1, 23, 5, tzinfo=TZ)
+    assert all(not k.startswith("?") for k in cms)
+
+
+def test_pick_samples_cms_every_2min_10min_buckets():
+    names = [f"CMSLive_{m // 60:02d}{m % 60:02d}.xml.gz" for m in range(0, 60, 2)] + ["CMS_0000.xml.gz"]
+    got = M.pick_samples(names, "CMSLive", 10)
+    assert got == [f"CMSLive_00{m:02d}.xml.gz" for m in (0, 10, 20, 30, 40, 50)]
+    assert M.static_files(names, "CMS") == ["CMS_0000.xml.gz"]
+
+
+def test_pick_samples_missing_minute_falls_to_next_in_bucket():
+    names = ["VDLive_0000.xml.gz", "VDLive_0011.xml.gz", "VDLive_0012.xml.gz", "VDLive_0030.xml.gz", "VDLive_0100.xml.gz"]
+    assert M.pick_samples(names, "VDLive", 10) == ["VDLive_0000.xml.gz", "VDLive_0011.xml.gz", "VDLive_0030.xml.gz", "VDLive_0100.xml.gz"]
+    assert M.pick_samples(names, "VDLive", 60) == ["VDLive_0000.xml.gz", "VDLive_0100.xml.gz"]  # 間隔是設定值
+
+
+# ---------- 版別 ----------
+def test_edition_5min_products_use_12h_rule():
+    ts = datetime(2026, 11, 21, 10, 0, tzinfo=TZ)
+    rt = "Sat, 21 Nov 2026 02:03:00 GMT"      # 台北 10:03
+    rv = "Mon, 23 Nov 2026 20:35:00 GMT"      # 台北 11-24 04:35
+    assert T.edition_of("M05A", rt, ts)[0] == T.REALTIME
+    assert T.edition_of("M05A", rv, ts)[0] == T.REVISED
+
+
+def test_edition_daily_batch_initial_not_mistaken_for_revised():
+    ts = datetime(2026, 11, 28, 8, 0, tzinfo=TZ)
+    initial = "Sat, 28 Nov 2026 22:22:00 GMT"   # 台北 11-29 06:22（D+1）：和檔名差 22 小時，12h 規則會誤判
+    revised = "Tue, 01 Dec 2026 20:54:00 GMT"   # 台北 12-02 04:54（D+4）
+    assert T.edition_of("M07A", initial, ts)[0] == T.REALTIME
+    assert T.edition_of("M07A", revised, ts)[0] == T.REVISED
+    assert T.edition_of("M06A", initial, ts)[0] == T.REALTIME
+    assert T.edition_of("M05A", initial, ts)[0] == T.REVISED  # 對照：M05A 規則下同樣數字會是更新版（所以三表要分開處理）
+
+
+# ---------- 完整性（定稿）定義 ----------
+def _man(product, day, revised_keys, missing_keys=(), hour_mtime="2026-12-10T04:30+08:00", checked="2026-12-12T07:00+08:00", hours=None):
+    keys = D.expected_keys(product)
+    files = {k: {"revised": {}} for k in revised_keys}
+    for k in missing_keys:
+        files[k] = {"missing_at": "2026-12-12T07:00:00+08:00"}
+    return {"files": files, "index_checked_at": checked,
+            "hour_folder_mtime": hours if hours is not None else {f"{h:02d}": hour_mtime for h in range(24)}}
+
+
+NOW = datetime(2026, 12, 12, 8, 0, tzinfo=TZ)
+
+
+def test_product_final_all_slots_revised():
+    man = _man("M05A", "20261201", D.expected_keys("M05A"))
+    assert D.product_final(man, "M05A", "20261201", NOW)
+
+
+def test_product_final_realtime_only_slot_blocks():
+    keys = D.expected_keys("M05A")
+    man = _man("M05A", "20261201", keys[1:])
+    man["files"][keys[0]] = {"realtime": {}}
+    assert not D.product_final(man, "M05A", "20261201", NOW)
+
+
+def test_product_final_404_slot_ok_only_if_hour_folder_rewritten():
+    keys = D.expected_keys("M05A")
+    man = _man("M05A", "20261201", keys[1:], missing_keys=[keys[0]])
+    assert D.product_final(man, "M05A", "20261201", NOW)
+    man2 = _man("M05A", "20261201", keys[1:], missing_keys=[keys[0]], hours={f"{h:02d}": "2026-12-02T01:00+08:00" for h in range(24)})
+    assert not D.product_final(man2, "M05A", "20261201", NOW)   # 小時夾還是舊的 → 404 可能只是還沒產出
+
+
+def test_product_final_needs_age_and_index_checked_after_revision():
+    man = _man("M07A", "20261201", D.expected_keys("M07A"))
+    assert not D.product_final(man, "M07A", "20261201", datetime(2026, 12, 5, 8, 0, tzinfo=TZ))   # D+4：未滿 5 天
+    man["index_checked_at"] = "2026-12-05T03:00+08:00"   # D+4 04:20 之前看的目錄頁
+    assert not D.product_final(man, "M07A", "20261201", NOW)
+
+
+def test_day_final_ignores_disabled_m06a(tmp_path):
+    c = make_cfg(tmp_path, m06a=False)
+    day = "20261201"
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    for p in D.GROUP_MAIN:
+        st["fetch"][p] = {day: {"status": "folder"}}
+        T.save_json(D.pdir(c, p, day) / "manifest.json", _man(p, day, D.expected_keys(p)))
+    assert D.day_final(c, day, T.enabled_products(c), st, NOW)
+    assert "M06A" not in T.enabled_products(c)
+    assert not D.day_final(c, day, T.ALL_PRODUCTS, st, NOW)   # M06A 沒資料 → 不算
+
+
+# ---------- 抓取：版別、已完成不重抓 ----------
+def test_fetch_day_hourly_product_marks_edition_and_skips_done(tmp_path):
+    c = make_cfg(tmp_path)
+    day = "20261128"
+    now = datetime(2026, 12, 2, 8, 0, tzinfo=TZ)
+    idx = "".join(f'<a href="{h:02d}/">{h:02d}/</a></td><td align="right">2026-11-29 06:22  </td>' for h in range(24))
+    routes = {f"{T.TDCS_URL}/M07A/{day}/": ("<table><tr><td>" + idx).encode()}
+    hdr_i = {"Last-Modified": "Sat, 28 Nov 2026 22:22:00 GMT"}
+    for h in range(24):
+        routes[f"{T.TDCS_URL}/M07A/{day}/{h:02d}/TDCS_M07A_{day}_{h:02d}0000.csv"] = Resp(b"a,b\n", hdr_i)
+    cl = client(tmp_path, routes)
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    r = D.fetch_day(cl, c, "M07A", day, st, now)
+    assert "新抓 24" in r and "僅即時版 24" in r
+    f = D.pdir(c, "M07A", day) / "realtime" / f"TDCS_M07A_{day}_080000.csv.gz"
+    assert gzip.decompress(f.read_bytes()) == b"a,b\n"
+    n = len(cl.log_urls)
+    D.fetch_day(cl, c, "M07A", day, st, now)           # 第二次：目錄頁 1 次、檔案不重抓（小時夾 mtime 仍是 D+1）
+    assert len(cl.log_urls) == n + 1
+
+
+def test_fetch_window_skips_archived_days_without_requests(tmp_path):
+    c = make_cfg(tmp_path, lookback=3)
+    st = {"fetch": {}, "archived": {"main": {}, "m06a": {}}, "replay_published": {}}
+    now = datetime(2026, 12, 12, 8, 0, tzinfo=TZ)
+    for i in range(3):
+        d = T.day_str(now - timedelta(days=i))
+        st["archived"]["main"][d] = "k"
+        st["archived"]["m06a"][d] = "k"
+    cl = client(tmp_path, {})
+    out = D.fetch_window(cl, c, st, now)
+    assert out["skipped"] == 3 and cl.log_urls == []
+
+
+# ---------- 歸檔 ----------
+def _final_day(c, st, day, products=D.GROUP_MAIN):
+    for p in products:
+        st["fetch"].setdefault(p, {})[day] = {"status": "folder"}
+        T.save_json(D.pdir(c, p, day) / "manifest.json", _man(p, day, D.expected_keys(p)))
+        rev = D.pdir(c, p, day) / "revised"
+        rev.mkdir(parents=True, exist_ok=True)
+        (rev / f"TDCS_{p}_{day}_000000.csv.gz").write_bytes(gzip.compress(b"x"))
+        rt = D.pdir(c, p, day) / "realtime"
+        rt.mkdir(exist_ok=True)
+        (rt / "old.csv.gz").write_bytes(b"old")
+
+
+def test_archive_main_uploads_verifies_and_deletes_local(tmp_path, monkeypatch):
+    monkeypatch.delenv("R2_BUCKET", raising=False)
+    c = make_cfg(tmp_path, m06a=False)
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    _final_day(c, st, "20261201")
+    s3 = FakeS3()
+    res = D.archive_pass(s3, c, st, NOW)
+    assert res["archived"] == 1 and s3.puts == ["freeway_tdcs/archives/2026-12-01.tar.gz"]
+    import tarfile
+    names = tarfile.open(fileobj=io.BytesIO(s3.objs[s3.puts[0]])).getnames()
+    assert "M05A/revised/TDCS_M05A_20261201_000000.csv.gz" in names and "M05A/manifest.json" in names
+    assert not any("realtime" in n for n in names)           # 被取代的即時版不收
+    assert not D.pdir(c, "M05A", "20261201").exists()        # 核對後刪本機
+    assert st["archived"]["main"]["20261201"]
+
+
+def test_archive_does_not_overwrite_existing_s3_object(tmp_path, monkeypatch):
+    monkeypatch.delenv("R2_BUCKET", raising=False)
+    c = make_cfg(tmp_path, m06a=False)
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    _final_day(c, st, "20261201")
+    s3 = FakeS3({"freeway_tdcs/archives/2026-12-01.tar.gz": b"old"})
+    res = D.archive_pass(s3, c, st, NOW)
+    assert res["failed"] == 1 and s3.puts == [] and s3.objs["freeway_tdcs/archives/2026-12-01.tar.gz"] == b"old"
+    assert D.pdir(c, "M05A", "20261201").exists()            # 本機保留
+
+
+def test_archive_keeps_local_when_size_mismatch(tmp_path, monkeypatch):
+    monkeypatch.delenv("R2_BUCKET", raising=False)
+    c = make_cfg(tmp_path, m06a=False)
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    _final_day(c, st, "20261201")
+
+    class Bad(FakeS3):
+        def upload_file(self, path, Bucket, Key, ExtraArgs=None):
+            self.objs[Key] = b"truncated"
+    res = D.archive_pass(Bad(), c, st, NOW)
+    assert res["failed"] == 1 and D.pdir(c, "M05A", "20261201").exists()
+
+
+def test_archive_incomplete_day_is_blocked_not_forced(tmp_path, monkeypatch):
+    monkeypatch.delenv("R2_BUCKET", raising=False)
+    c = make_cfg(tmp_path, m06a=False)
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    _final_day(c, st, "20261201")
+    T.save_json(D.pdir(c, "M05A", "20261201") / "manifest.json", _man("M05A", "20261201", D.expected_keys("M05A")[5:]))
+    s3 = FakeS3()
+    res = D.archive_pass(s3, c, st, NOW)
+    assert s3.puts == [] and any("未定稿" in b for b in res["blocked"])
+
+
+def test_archive_waits_for_replay_final_when_r2_configured(tmp_path, monkeypatch):
+    monkeypatch.setenv("R2_BUCKET", "x")
+    c = make_cfg(tmp_path, m06a=False)
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    _final_day(c, st, "20261201")
+    s3 = FakeS3()
+    assert D.archive_pass(s3, c, st, NOW)["archived"] == 0
+    st["replay_published"]["20261201"] = {"final": True}
+    assert D.archive_pass(s3, c, st, NOW)["archived"] == 1
+
+
+def test_archive_m06a_separate_plain_tar(tmp_path, monkeypatch):
+    monkeypatch.delenv("R2_BUCKET", raising=False)
+    c = make_cfg(tmp_path, m06a=True, m06a_keep_days=0)
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    _final_day(c, st, "20261201", products=("M06A",))
+    s3 = FakeS3()
+    D.archive_pass(s3, c, st, NOW)
+    assert s3.puts == ["freeway_tdcs_m06a/archives/2026-12-01.tar"]
+    assert s3.objs[s3.puts[0]][:2] != b"\x1f\x8b"             # 外層不 gzip
+
+
+def test_cleanup_respects_keep_days(tmp_path, monkeypatch):
+    monkeypatch.delenv("R2_BUCKET", raising=False)
+    c = make_cfg(tmp_path, m06a=False, keep_days=30)
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    _final_day(c, st, "20261201")
+    D.archive_pass(FakeS3(), c, st, NOW)
+    assert D.pdir(c, "M05A", "20261201").exists()             # 已歸檔但在保留期內
+    assert D.archive_pass(FakeS3(), c, st, NOW)["archived"] == 0   # 不會重複歸檔
+
+
+# ---------- motc20 ----------
+def test_motc20_fetch_day_samples_and_statics_resumable(tmp_path):
+    c = make_cfg(tmp_path)
+    day = "20261201"
+    now = datetime(2026, 12, 2, 1, 17, tzinfo=TZ)
+    routes = {f"{T.MOTC20_URL}/CMS/{day}/": (FIX / "cms_index.html").read_bytes(),
+              f"{T.MOTC20_URL}/VD/{day}/": (FIX / "vd_index.html").read_bytes()}
+    for folder, fx in (("CMS", "cms_index.html"), ("VD", "vd_index.html")):
+        for n in T.parse_index((FIX / fx).read_text(encoding="utf-8")):
+            routes[f"{T.MOTC20_URL}/{folder}/{day}/{n}"] = b"xml:" + n.encode()
+    cl = client(tmp_path, routes)
+    assert M.fetch_day(cl, c, day, now) == "complete"
+    d = M.ddir(c, day)
+    assert (d / "CMS" / "CMS_0000.xml.gz").read_bytes() == b"xml:CMS_0000.xml.gz"   # 原樣，不重壓
+    assert (d / "VD" / "VD_0000.xml.gz").exists() and (d / "VD" / "VDLive_0000.xml.gz").exists()
+    n = len(cl.log_urls)
+    M.fetch_day(cl, c, day, now)                                    # 續跑：只重打 2 個目錄頁
+    assert len(cl.log_urls) == n + 2
+
+
+def test_motc20_empty_day_when_both_dirs_404(tmp_path):
+    c = make_cfg(tmp_path)
+    cl = client(tmp_path, {})
+    assert M.fetch_day(cl, c, "20260602", datetime(2026, 12, 2, tzinfo=TZ)) == "empty"
+
+
+def test_motc20_daily_days_catches_up_gap_and_backfill_order():
+    c = T.cfg()
+    now = datetime(2026, 12, 5, 1, 0, tzinfo=TZ)
+    assert M.daily_days(c, {"done": {"20261201": "complete"}, "archived": {}}, now) == ["20261202", "20261203", "20261204"]
+    assert M.daily_days(c, {"done": {}, "archived": {}}, now) == ["20261204"]
+    days = M.backfill_days("2026-06-02", "2026-12-01")
+    assert days[0] == "20260602" and days[-1] == "20261201" and len(days) == 183
+
+
+def test_motc20_run_days_skips_done_and_s3_existing(tmp_path):
+    c = make_cfg(tmp_path)
+    st = {"done": {"20261130": "complete"}, "archived": {}}
+    s3 = FakeS3({M.s3_key("20261129"): b"x"})
+    cl = client(tmp_path, {})
+    res = M.run_days(cl, c, ["20261129", "20261130"], st, datetime(2026, 12, 2, tzinfo=TZ), s3=s3)
+    assert res["skipped"] == 2 and cl.log_urls == []
+
+
+# ---------- 節流與連續失敗 ----------
+def test_client_spaces_requests_and_stops_after_3_errors(tmp_path):
+    waits = []
+    clock = [1000.0]
+    cl = T.Client(tmp_path / "state", opener=make_opener({"http://x/u1": b"a", "http://x/u2": b"b"}, []),
+                  sleep=lambda s: (waits.append(s), clock.__setitem__(0, clock[0] + s)), clock=lambda: clock[0], quiet=False)
+    cl.get("http://x/u1")
+    cl.get("http://x/u2")
+    assert waits and min(waits) >= 2.9 and cl.n == 2
+
+    def boom(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 503, "x", {}, None)
+    cl2 = T.Client(tmp_path / "state2", opener=boom, sleep=lambda s: None, clock=lambda: 5000.0, quiet=False)
+    with pytest.raises(T.TooManyErrors):
+        cl2.get("http://x/y")
+    assert cl2.n == 3
+
+
+def test_quiet_window():
+    assert T.in_quiet_window(datetime(2026, 12, 2, 4, 20, tzinfo=TZ))
+    assert T.in_quiet_window(datetime(2026, 12, 2, 4, 59, tzinfo=TZ))
+    assert not T.in_quiet_window(datetime(2026, 12, 2, 5, 0, tzinfo=TZ))
+    assert not T.in_quiet_window(datetime(2026, 12, 2, 4, 19, tzinfo=TZ))
+
+
+def test_import_has_no_side_effects_and_env_read_lazily(monkeypatch, tmp_path):
+    monkeypatch.setenv("TDCS_M06A_ENABLED", "0")
+    assert T.cfg()["m06a"] is False
+    monkeypatch.setenv("TDCS_M06A_ENABLED", "1")
+    assert T.cfg()["m06a"] is True and T.cfg()["m06a_xz"] is True
+
+
+# ---------- 車速資料包：建包、index 合併 ----------
+def _csv(rows):
+    return gzip.compress("\n".join(",".join(map(str, r)) for r in rows).encode() + b"\n")
+
+
+def _write_slots(c, day, product, edition, n_slots, make_row):
+    base = D.pdir(c, product, day) / edition
+    base.mkdir(parents=True, exist_ok=True)
+    for s in range(n_slots):
+        key = f"{s * 5 // 60:02d}{s * 5 % 60:02d}00"
+        if edition == "revised":
+            ts = f"{day[:4]}/{day[4:6]}/{day[6:]} {s * 5 // 60:02d}:{s * 5 % 60:02d}"
+        else:
+            e = (s + 1) * 5
+            ts = f"{day[:4]}/{day[4:6]}/{day[6:]} {e // 60 % 24:02d}:{e % 60:02d}"
+            key = f"{e // 60 % 24:02d}{e % 60:02d}00"
+            if e // 60 >= 24:
+                continue
+        (base / f"TDCS_{product}_{day}_{key}.csv.gz").write_bytes(_csv(make_row(ts)))
+
+
+def _mk_day(c, day, edition, n=20):
+    _write_slots(c, day, "M05A", edition, n, lambda ts: [[ts, "01F0001S", "01F0002S", 31, 90, 10], [ts, "01F0001S", "01F0002S", 5, 70, 0]])
+    _write_slots(c, day, "M03A", edition, n, lambda ts: [[ts.replace("/", "-"), "01F0001S", "S", 31, 12]])
+
+
+def test_build_day_contract_fields_and_values(tmp_path):
+    c = make_cfg(tmp_path)
+    _mk_day(c, "20261201", "revised")
+    b = R.build_day(c, "20261201", datetime(2026, 12, 12, tzinfo=TZ))
+    e = b["entry"]
+    assert e["date"] == "2026-12-01" and e["provisional"] is False and e["edition"] == "revised"
+    assert e["bin"].startswith("days/20261201.") and e["bin"].endswith(".bin.gz")
+    meta = json.loads(b["meta_bytes"])
+    assert meta["schema"] == "pulse-freeway-gantry-day-v1" and meta["pairs"] == ["01F0001S-01F0002S"]
+    import numpy as np
+    raw = gzip.decompress(b["bin_bytes"])
+    A = meta["arrays"]["m05a_speed"]
+    spd = np.frombuffer(raw, np.uint8, count=A["length"], offset=A["offset"]).reshape(A["shape"])
+    assert spd[0, 0, 0] == 90 and spd[0, 4, 0] == 255 and spd[0, 5, 0] == 90   # 沒車 → 255，不是 0；全部車種 = 加權
+    assert spd[0, 0, 100] == 255                                               # 沒資料的時段
+
+
+def test_build_day_realtime_is_provisional_and_none_when_too_few_slots(tmp_path):
+    c = make_cfg(tmp_path)
+    _mk_day(c, "20261202", "realtime")
+    assert R.build_day(c, "20261202")["entry"]["provisional"] is True
+    _mk_day(c, "20261203", "revised", n=5)
+    assert R.build_day(c, "20261203") is None
+
+
+def _entry(date, prov, miss=0, stem="x"):
+    return {"date": date, "provisional": prov, "edition": "realtime" if prov else "revised", "meta": f"days/{stem}.json",
+            "bin": f"days/{stem}.bin.gz", "bin_bytes": 1, "pairs": 1, "gantries": 1, "slots_missing": miss}
+
+
+def test_merge_index_keeps_remote_history_and_never_downgrades():
+    remote = {"network": {"pairs": {"path": "network/p.geojson"}},
+              "days": [_entry("2026-10-21", False, stem="a"), _entry("2026-10-22", False, stem="b"), _entry("2026-10-24", True, stem="c")]}
+    local = [_entry("2026-10-22", True, stem="b2"),            # 初步不可蓋定稿
+             _entry("2026-10-24", False, stem="c2"),           # 定稿取代初步
+             _entry("2026-10-25", True, 10, stem="d")]
+    idx = R.merge_index(remote, local, datetime(2026, 12, 2, tzinfo=TZ))
+    by = {d["date"]: d for d in idx["days"]}
+    assert by["2026-10-21"]["meta"] == "days/a.json" and by["2026-10-22"]["meta"] == "days/b.json"
+    assert by["2026-10-24"]["meta"] == "days/c2.json" and by["2026-10-25"]["provisional"]
+    assert idx["first_date"] == "2026-10-21" and idx["final_through"] == "2026-10-24"
+    assert idx["network"] == remote["network"] and idx["missing_dates"] == ["2026-10-23"]
+
+
+def test_merge_index_final_vs_final_only_replaced_if_fewer_missing():
+    remote = {"days": [_entry("2026-11-01", False, 2, "r")]}
+    assert R.merge_index(remote, [_entry("2026-11-01", False, 2, "l")], datetime.now(TZ))["days"][0]["meta"] == "days/r.json"
+    assert R.merge_index(remote, [_entry("2026-11-01", False, 0, "l")], datetime.now(TZ))["days"][0]["meta"] == "days/l.json"
+    prov_remote = {"days": [_entry("2026-11-01", True, 0, "r")]}
+    assert R.merge_index(prov_remote, [_entry("2026-11-01", True, 5, "l")], datetime.now(TZ))["days"][0]["meta"] == "days/r.json"
+
+
+def test_run_refuses_unreadable_or_missing_index_and_publishes_in_order(tmp_path, monkeypatch):
+    monkeypatch.setenv("R2_BUCKET", "bk")
+    c = make_cfg(tmp_path, r2_prefix="freeway-gantry/v1/")
+    _mk_day(c, "20261201", "revised")
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    now = datetime(2026, 12, 12, tzinfo=TZ)
+    r2 = FakeS3()
+    with pytest.raises(R.IndexUnavailable):
+        R.run(c, r2, st, now, days=["20261201"])               # R2 沒有 index：不加 --init 就拒絕
+    assert r2.puts == []
+
+    class Broken(FakeS3):
+        def get_object(self, Bucket, Key):
+            raise RuntimeError("boom")
+    with pytest.raises(R.IndexUnavailable):
+        R.run(c, Broken(), st, now, days=["20261201"], init=True)
+
+    seed = {"network": {"pairs": {"path": "network/pairs.abc.geojson"}}, "days": [_entry("2026-10-21", False, stem="old")]}
+    r2 = FakeS3({"freeway-gantry/v1/index.json": json.dumps(seed).encode(),
+                 "freeway-gantry/v1/network/pairs.abc.geojson": json.dumps(
+                     {"features": [{"properties": {"pair": "01F0001S-01F0002S"}}]}).encode()})
+    out = R.run(c, r2, st, now, days=["20261201"])
+    assert out["days_in_index"] == 2 and out["warnings"] == []
+    assert r2.puts[-1] == "freeway-gantry/v1/index.json"        # index 最後
+    assert all(k.startswith("freeway-gantry/v1/days/") for k in r2.puts[:-1]) and len(r2.puts) == 3
+    assert st["replay_published"]["20261201"]["final"] is True
+    idx = json.loads(r2.objs["freeway-gantry/v1/index.json"])
+    assert idx["days"][0]["date"] == "2026-10-21"               # 舊日不會從 index 消失
+    # 再跑一次（已發布定稿，不重建）；強制重建同內容 → 雜湊檔不重傳
+    puts = len(r2.puts)
+    st["replay_published"].clear()
+    R.run(c, r2, st, now, days=["20261201"])
+    assert len(r2.puts) == puts + 1                             # 只多寫 index
+
+
+def test_network_warning_when_pairs_not_in_r2_network(tmp_path, monkeypatch):
+    monkeypatch.setenv("R2_BUCKET", "bk")
+    c = make_cfg(tmp_path)
+    _mk_day(c, "20261201", "revised")
+    seed = {"network": {"pairs": {"path": "network/pairs.abc.geojson"}}, "days": []}
+    r2 = FakeS3({"freeway-gantry/v1/index.json": json.dumps(seed).encode(),
+                 "freeway-gantry/v1/network/pairs.abc.geojson": json.dumps({"features": []}).encode()})
+    out = R.run(c, r2, {"fetch": {}, "archived": {}, "replay_published": {}}, datetime(2026, 12, 12, tzinfo=TZ), days=["20261201"])
+    assert out["warnings"] and "不在路網檔" in out["warnings"][0]
+
+
+def test_gantry_table_change_compares_content_not_name(tmp_path):
+    c = make_cfg(tmp_path)
+    body = "國道別,x\n1,2\n".encode()
+    cl = client(tmp_path, {T.GANTRY_TABLE_URL: body})
+    assert R.check_gantry_table(cl, c) is None                 # 第一次只記錄、不誤報
+    assert R.check_gantry_table(cl, c) is None
+    cl2 = client(tmp_path, {T.GANTRY_TABLE_URL: "國道別,x\n1,3\n".encode()})
+    cl2.last_by_url.clear()
+    assert "變動" in R.check_gantry_table(cl2, c)
