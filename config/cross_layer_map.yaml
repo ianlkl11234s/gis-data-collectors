@@ -1396,6 +1396,41 @@ cdc_dengue_cluster:
   critical: false
   notes: 擋境外 IP；每日 1 次；非流行季整天 0 筆屬預期（不可套 0 筆＝失敗），健康看 23 檔都 200 且 _all 與縣市聯集一致；S3 是唯一歷史正本（來源只給近兩週）
 
+# freeway_tisv_vm（2026-12-02 PR #258，尚未部署）：HiCloud VM 單檔 runner，只歸檔 S3＋車速資料包寫 R2，不寫 Supabase。
+# 部署後把 enabled 改 true（現在設 true 會讓日報天天報「昨日無歸檔」）。
+freeway_tdcs:
+  label: 高公局 TDCS 門架統計五表（M03A／M04A／M05A／M07A／M08A）
+  enabled: false  # 尚未部署；部署後改 true
+  deployment: hicloud_vm
+  expected_interval_min: 1440
+  supabase_tables: []  # 不寫 DB：車速資料包在 R2 freeway-gantry/v1/
+  s3_prefixes:
+    - {prefix: freeway_tdcs/archives/, expected_daily: true, archive_lag_days: 7}  # 資料日 +5 天定稿才歸檔（03:41）
+  critical: false
+  notes: 官方只留 35 天；歸檔不覆寫；不完整的日子不自動歸檔（滯留告警）。external/freeway_tisv_vm/
+
+freeway_tdcs_m06a:
+  label: 高公局 TDCS M06A 旅次路徑（逐趟）
+  enabled: false  # 尚未部署；部署後改 true
+  deployment: hicloud_vm
+  expected_interval_min: 1440
+  supabase_tables: []
+  s3_prefixes:
+    - {prefix: freeway_tdcs_m06a/archives/, expected_daily: true, archive_lag_days: 7}  # .tar，成員 .csv.xz；30 天轉深層封存
+  critical: false
+  notes: 站主 12-02 決定與五表分包；TDCS_M06A_ENABLED=0 時不產生，部署時若關閉要把 enabled 設 false。
+
+freeway_motc20:
+  label: 高公局路況標準 2.0 CMS 看板文字＋VD 逐車道（抽樣）
+  enabled: false  # 尚未部署；部署後改 true
+  deployment: hicloud_vm
+  expected_interval_min: 1440
+  supabase_tables: []
+  s3_prefixes:
+    - {prefix: freeway_motc20/archives/, expected_daily: true, archive_lag_days: 3}  # 每日 01:17 抓前一天、03:41 歸檔
+  critical: false
+  notes: 每 10 分取一檔（可設）；回補 2026-06-02～12-01 用 motc20 --backfill-*，回補日期不在 daily 檢查範圍。
+
 twc_supply_system_monthly:
   label: 台水主要供水系統月供水戶數與供水量
   enabled: false  # 預設關；部署後依實況改（見 PR 說明）

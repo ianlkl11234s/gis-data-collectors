@@ -1,0 +1,354 @@
+"""國道車速回放資料包（freeway-gantry/v1）：由本機 M05A＋M03A 建每日包，合併 R2 既有 index 後發布。
+
+邏輯移植自 taipei-gis-analytics pipelines/transportation/freeway_gantry_replay/{build,update}.py，
+輸出格式（schema pulse-freeway-gantry-day-v1／index-v1）與 frontend-contract.md 完全相同。
+
+與 analytics 版的差異（刻意）：
+  - 不產路網：network.py 要 OSM pbf＋subprocess，VM 約 1 GB RAM 不適合。路網檔（network/*.geojson、network/network.json）
+    仍由 analytics 發布到 R2；本模組每輪讀 R2 的 network/network.json（讀不到沿用舊 index 的 network 欄），
+    並只做告警：當日 pairs 不在 R2 路網 pairs 檔裡、或門架表內容和 VM 上一份不同 → NETWORK_STALE。
+  - index.json 只由 VM 寫，且與 R2 現有 index「合併」，不是只列 VM 本機有的日子（見 merge_index）。
+  - 雜湊檔先 head、存在就不 put（meta 的 generated_at 每次不同）；順序：days → index 最後。
+"""
+from __future__ import annotations
+
+import csv
+import gzip
+import hashlib
+import io
+import json
+import logging
+import os
+import tarfile
+from datetime import datetime, timedelta
+
+import numpy as np
+
+import tisv_common as T
+import tdcs
+
+log = logging.getLogger("tisv.replay")
+SCHEMA = "pulse-freeway-gantry-day-v1"
+INDEX_SCHEMA = "pulse-freeway-gantry-index-v1"
+SLOT_MIN, SLOTS = 5, 288
+VEHICLE_TYPES = (31, 32, 41, 42, 5)
+VEHICLE_LABELS = {31: "小客車", 32: "小貨車", 41: "大客車", 42: "大貨車", 5: "聯結車"}
+SPEED_MISSING, SPEED_MAX = 255, 254
+VOL_MISSING, VOL_MAX = 65535, 65534
+MIN_SLOTS = 12
+VT_INDEX = {str(v): i for i, v in enumerate(VEHICLE_TYPES)}
+V = len(VEHICLE_TYPES) + 1
+ALL = V - 1
+
+
+class IndexUnavailable(Exception):
+    pass
+
+
+def _next_day(day: str) -> str:
+    return (T.parse_day(day) + timedelta(days=1)).strftime("%Y%m%d")
+
+
+def _slot_of_key(key: str) -> int:
+    return (int(key[:2]) * 60 + int(key[2:4])) // SLOT_MIN
+
+
+def _read_member(p) -> bytes:
+    return gzip.decompress(p.read_bytes())
+
+
+def sources(c: dict, product: str, day: str):
+    """回傳 (route, {slot: (edition, 讀檔函式, 檔名)})。"""
+    out = {}
+    tp = tdcs.tar_path(c, product, day)
+    if tp.exists():
+        with tarfile.open(tp) as tf:
+            for m in tf:
+                if m.isfile() and m.name.endswith(".csv"):
+                    data = tf.extractfile(m).read()
+                    out[_slot_of_key(m.name.rsplit("_", 1)[1][:6])] = (T.REVISED, (lambda d=data: d), m.name)
+        return "tar", out
+    base = tdcs.pdir(c, product, day)
+    for p in sorted((base / T.REALTIME).glob("*.csv.gz")):
+        s = _slot_of_key(p.name.split("_")[3][:6]) - 1      # 即時版：檔名時間是區間結尾
+        if s >= 0:
+            out[s] = (T.REALTIME, (lambda p=p: _read_member(p)), p.name)
+    nd = _next_day(day)
+    p = tdcs.pdir(c, product, nd) / T.REALTIME / f"TDCS_{product}_{nd}_000000.csv.gz"
+    if p.exists():
+        out[SLOTS - 1] = (T.REALTIME, (lambda p=p: _read_member(p)), p.name)
+    for p in sorted((base / T.REVISED).glob("*.csv.gz")):   # 更新版蓋過即時版
+        out[_slot_of_key(p.name.split("_")[3][:6])] = (T.REVISED, (lambda p=p: _read_member(p)), p.name)
+    return "folder", out
+
+
+def read_day(c: dict, product: str, day: str) -> dict:
+    route, src = sources(c, product, day)
+    is_pair = product == "M05A"
+    keys, recs = {}, []
+    ts_mismatch = dup = rows = bad_rows = 0
+    ed_count = {T.REVISED: 0, T.REALTIME: 0}
+    for s in sorted(src):
+        ed, reader, _name = src[s]
+        ed_count[ed] += 1
+        expect = (s if ed == T.REVISED else (s + 1) % SLOTS) * SLOT_MIN
+        expect_hm = f"{expect // 60:02d}:{expect % 60:02d}"
+        for row in csv.reader(io.StringIO(reader().decode("utf-8", "replace"))):
+            try:
+                if is_pair:
+                    ts, a, b, vt, speed, vol = row
+                    k, speed, vol = (a, b), int(speed), int(vol)
+                else:
+                    ts, gid, _direction, vt, vol = row
+                    k, speed, vol = gid, 0, int(vol)
+                vi = VT_INDEX[vt]
+            except (ValueError, KeyError):
+                bad_rows += 1
+                continue
+            rows += 1
+            if ts[-5:] != expect_hm:
+                ts_mismatch += 1
+            ki = keys.setdefault(k, len(keys))
+            recs.append((ki, vi, s, speed, vol))
+    order = sorted(keys)
+    remap = np.zeros(max(1, len(keys)), dtype=np.int64)
+    for new, k in enumerate(order):
+        remap[keys[k]] = new
+    n = len(order)
+    vol = np.full((n, V, SLOTS), VOL_MISSING, dtype=np.int64)
+    spd = np.full((n, V, SLOTS), SPEED_MISSING, dtype=np.int64)
+    st = {"route": route, "rows": rows, "bad_rows": bad_rows, "timestamp_mismatch_rows": ts_mismatch,
+          "slots_revised": ed_count[T.REVISED], "slots_realtime": ed_count[T.REALTIME],
+          "slots_missing": SLOTS - len(src),
+          "slot_editions": "".join(("v" if src[s][0] == T.REVISED else "r") if s in src else "-" for s in range(SLOTS))}
+    if recs:
+        r = np.array(recs, dtype=np.int64)
+        ki, vi, si, sp, vo = remap[r[:, 0]], r[:, 1], r[:, 2], r[:, 3], r[:, 4]
+        flat = (ki * V + vi) * SLOTS + si
+        dup = len(flat) - len(np.unique(flat))
+        st["volume_over_max"] = int((vo > VOL_MAX).sum())
+        vol[ki, vi, si] = np.minimum(vo, VOL_MAX)
+        if is_pair:
+            has = vo > 0
+            st["zero_volume_rows"] = int((~has).sum())
+            st["zero_volume_ratio"] = round(float((~has).mean()), 4)
+            st["speed_zero_with_volume"] = int((has & (sp <= 0)).sum())
+            st["speed_over_254"] = int((has & (sp > SPEED_MAX)).sum())
+            st["speed_over_200"] = int((has & (sp > 200)).sum())
+            st["speed_raw_max"] = int(sp.max())
+            ok = has & (sp > 0)
+            spd[ki[ok], vi[ok], si[ok]] = np.minimum(sp[ok], SPEED_MAX)
+        part_v = vol[:, :ALL, :]
+        present = part_v != VOL_MISSING
+        tot = np.where(present, part_v, 0).sum(axis=1)
+        vol[:, ALL, :] = np.where(present.any(axis=1), np.minimum(tot, VOL_MAX), VOL_MISSING)
+        if is_pair:
+            part_s = spd[:, :ALL, :]
+            w = np.where(present & (part_s != SPEED_MISSING), part_v, 0)
+            wsum = w.sum(axis=1)
+            spd[:, ALL, :] = np.where(wsum > 0, np.floor((w * part_s).sum(axis=1) / np.maximum(wsum, 1) + 0.5), SPEED_MISSING)
+    st["duplicate_rows"] = int(dup)
+    return {"keys": order, "pairs": [f"{a}-{b}" for a, b in order] if is_pair else None,
+            "volume": vol.astype("<u2"), "speed": spd.astype(np.uint8) if is_pair else None, "stats": st}
+
+
+def build_day(c: dict, day: str, now: datetime | None = None):
+    """建一天，回傳 {"entry", "meta_bytes", "bin_bytes", "meta_name", "bin_name"}；原始檔不足（< MIN_SLOTS 格）回 None。"""
+    now = now or T.now()
+    m5, m3 = read_day(c, "M05A", day), read_day(c, "M03A", day)
+    if min(SLOTS - m5["stats"]["slots_missing"], SLOTS - m3["stats"]["slots_missing"]) < MIN_SLOTS:
+        return None
+    arrays, blob, off = {}, io.BytesIO(), 0
+
+    def add(name, arr, **desc):
+        nonlocal off
+        if off % arr.itemsize:
+            pad = arr.itemsize - off % arr.itemsize
+            blob.write(b"\0" * pad)
+            off += pad
+        b = arr.tobytes(order="C")
+        blob.write(b)
+        arrays[name] = {"dtype": str(arr.dtype.name), "endian": "little", "offset": off, "length": int(arr.size),
+                        "shape": list(arr.shape), **desc}
+        off += len(b)
+
+    add("m05a_speed", m5["speed"] if m5["speed"] is not None else np.zeros((0, V, SLOTS), np.uint8),
+        dims=["pair", "vehicle", "slot"], unit="km/h", missing=SPEED_MISSING, clip_max=SPEED_MAX,
+        note="門架間各車種中位數車速；全部車種那格是各車種中位數的車量加權平均")
+    add("m05a_volume", m5["volume"], dims=["pair", "vehicle", "slot"], unit="輛／5 分鐘", missing=VOL_MISSING,
+        note="用來算車速的車輛數（通過起迄兩門架）；0 = 有資料、沒車")
+    add("m03a_volume", m3["volume"], dims=["gantry", "vehicle", "slot"], unit="輛／5 分鐘", missing=VOL_MISSING,
+        note="門架通過量；0 = 有資料、沒車")
+    raw = blob.getvalue()
+    s5, s3 = m5["stats"], m3["stats"]
+    ident = json.dumps([m5["pairs"], m3["keys"], s5["slot_editions"], s3["slot_editions"]]).encode()
+    h = hashlib.sha256(raw + ident).hexdigest()
+    gz = gzip.compress(raw, 9, mtime=0)
+    final = all(s["slots_realtime"] == 0 for s in (s5, s3))
+    eds = {e for s in (s5, s3) for e, n in ((T.REVISED, s["slots_revised"]), (T.REALTIME, s["slots_realtime"])) if n}
+    edition = T.REVISED if eds == {T.REVISED} else T.REALTIME if eds == {T.REALTIME} else "mixed"
+    stem = f"{day}.{h[:12]}"
+    meta = {
+        "schema": SCHEMA, "date": f"{day[:4]}-{day[4:6]}-{day[6:]}", "timezone": "Asia/Taipei",
+        "slot_minutes": SLOT_MIN, "slots": SLOTS, "slot_label": "interval_start",
+        "provisional": not final, "edition": edition,
+        "edition_note": "revised＝官方歸戶修正後的更新版（定稿）；realtime＝即時版（初步數字，約 3 天後被更新版取代）；mixed＝兩版混合",
+        "attribution": T.ATTRIBUTION, "source_url": T.TDCS_URL + "/",
+        "generated_at": now.isoformat(timespec="seconds"),
+        "vehicles": [{"code": str(v), "label": VEHICLE_LABELS[v]} for v in VEHICLE_TYPES] + [{"code": "all", "label": "全部車種"}],
+        "bin": {"path": f"days/{stem}.bin.gz", "compression": "gzip", "bytes": len(gz), "bytes_raw": len(raw),
+                "sha256_raw": hashlib.sha256(raw).hexdigest()},
+        "arrays": arrays, "pairs": m5["pairs"], "gantries": m3["keys"], "source": {"M05A": s5, "M03A": s3},
+    }
+    meta_bytes = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    entry = {"date": meta["date"], "provisional": meta["provisional"], "edition": edition,
+             "meta": f"days/{stem}.json", "bin": meta["bin"]["path"], "bin_bytes": len(gz),
+             "pairs": len(m5["pairs"]), "gantries": len(m3["keys"]),
+             "slots_missing": max(s5["slots_missing"], s3["slots_missing"])}
+    return {"entry": entry, "meta_bytes": meta_bytes, "bin_bytes": gz, "stem": stem, "pairs": m5["pairs"]}
+
+
+# ---------- index 合併 ----------
+def _better(local: dict, remote: dict) -> bool:
+    """本機版是否該取代 R2 版。保守：定稿不被初步蓋；同等級時缺格較多的不取代。"""
+    if remote["provisional"] != local["provisional"]:
+        return remote["provisional"] and not local["provisional"]
+    if not local["provisional"]:      # 兩邊都定稿：只在缺格嚴格較少時取代（保留 analytics 版）
+        return local["slots_missing"] < remote["slots_missing"]
+    return local["slots_missing"] <= remote["slots_missing"]
+
+
+def merge_index(remote: dict | None, local_entries: list, now: datetime, network=None) -> dict:
+    by_date = {d["date"]: d for d in (remote or {}).get("days", [])}
+    for e in local_entries:
+        old = by_date.get(e["date"])
+        if old is None or _better(e, old):
+            by_date[e["date"]] = e
+    days = [by_date[k] for k in sorted(by_date)]
+    missing = []
+    if days:
+        have = set(by_date)
+        d = datetime.strptime(days[0]["date"], "%Y-%m-%d")
+        end = datetime.strptime(days[-1]["date"], "%Y-%m-%d")
+        while d <= end:
+            if d.strftime("%Y-%m-%d") not in have:
+                missing.append(d.strftime("%Y-%m-%d"))
+            d += timedelta(days=1)
+    r = remote or {}
+    return {"schema": INDEX_SCHEMA, "updated_at": now.isoformat(timespec="seconds"),
+            "attribution": T.ATTRIBUTION, "source_url": T.TDCS_URL + "/", "timezone": "Asia/Taipei",
+            "slot_minutes": SLOT_MIN, "network": network if network is not None else r.get("network"),
+            "first_date": days[0]["date"] if days else None, "last_date": days[-1]["date"] if days else None,
+            "final_through": max((d["date"] for d in days if not d["provisional"]), default=None),
+            "days": days, "missing_dates": missing,
+            "missing_note": "來源沒有這幾天的檔（官方每日資料夾已輪掉、打包檔還沒出）或尚未回補"}
+
+
+# ---------- R2 ----------
+def r2_get_json(r2, bucket: str, key: str):
+    """存在回 dict；NoSuchKey 回 None；其他錯誤丟 IndexUnavailable（不可把「讀不到」當「沒有」）。"""
+    from botocore.exceptions import ClientError
+    try:
+        return json.loads(r2.get_object(Bucket=bucket, Key=key)["Body"].read())
+    except ClientError as e:
+        if e.response["Error"]["Code"] in ("NoSuchKey", "404", "NotFound"):
+            return None
+        raise IndexUnavailable(f"{key}: {e}") from e
+    except Exception as e:  # noqa: BLE001
+        raise IndexUnavailable(f"{key}: {e}") from e
+
+
+def _put_immutable(r2, bucket, key, body, ctype) -> bool:
+    if T.head_size(r2, bucket, key) is not None:
+        return False
+    r2.put_object(Bucket=bucket, Key=key, Body=body, ContentType=ctype,
+                  CacheControl="public, max-age=31536000, immutable")   # .bin.gz 不加 ContentEncoding
+    return True
+
+
+def network_warnings(r2, bucket, prefix, built: list, remote_net) -> list:
+    """當日 pairs 不在 R2 路網 pairs 檔裡 → 警告。讀不到路網檔就說讀不到（不當作沒問題）。"""
+    path = ((remote_net or {}).get("pairs") or {}).get("path")
+    if not path:
+        return ["路網資訊讀不到（R2 index 沒有 network.pairs.path）"]
+    try:
+        fc = r2_get_json(r2, bucket, prefix + path)
+    except IndexUnavailable as e:
+        return [f"路網 pairs 檔讀取失敗：{e}"]
+    if fc is None:
+        return [f"路網 pairs 檔不存在：{path}"]
+    have = {f["properties"]["pair"] for f in fc["features"]}
+    out = []
+    for b in built:
+        new = sorted(set(b["pairs"]) - have)
+        if new:
+            out.append(f"{b['entry']['date']} 有 {len(new)} 個門架對不在路網檔（例 {new[:3]}）")
+    return out
+
+
+def check_gantry_table(client, c: dict) -> str | None:
+    """門架座標表內容和 VM 上一份不同 → 回警告字串；第一次只記錄。比內容雜湊，不比檔名。"""
+    code, body, _ = client.get(T.GANTRY_TABLE_URL)
+    if code != 200 or not body.lstrip(b"\xef\xbb\xbf").startswith("國道別".encode("utf-8")):
+        return f"門架表下載異常（HTTP {code}，{len(body)} bytes）"
+    h = hashlib.sha256(body).hexdigest()
+    p = c["state"] / "gantry_table.sha256"
+    old = p.read_text().strip() if p.exists() else None
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(h)
+    return None if old in (None, h) else "門架座標表內容有變動（路網可能要在 analytics 重建）"
+
+
+def run(c: dict, r2, st: dict, now: datetime, client=None, init: bool = False, dry_run: bool = False,
+        days: list | None = None) -> dict:
+    """建最近幾天的包、合併 index、發布。回傳摘要 dict（含 warnings）。"""
+    bucket, prefix = os.environ.get("R2_BUCKET", ""), c["r2_prefix"]
+    if days is None:
+        days = [T.day_str(now - timedelta(days=i)) for i in range(c["lookback"], -1, -1)]
+    built = []
+    for day in days:
+        if not (tdcs.pdir(c, "M05A", day).exists() or tdcs.tar_path(c, "M05A", day).exists()):
+            continue
+        if st["replay_published"].get(day, {}).get("final"):
+            continue
+        b = build_day(c, day, now)
+        if b is None:
+            log.info(f"{day}: 原始檔不足（兩個產品都要至少 {MIN_SLOTS} 格），略過")
+            continue
+        built.append(b)
+    warnings = []
+    if client is not None:
+        w = check_gantry_table(client, c)
+        if w:
+            warnings.append(w)
+    remote = r2_get_json(r2, bucket, prefix + "index.json")
+    if remote is None and not init:
+        raise IndexUnavailable("R2 上沒有 index.json；首次請先種子（見 README），或明確加 --init 才從空開始")
+    net = None
+    try:
+        net = r2_get_json(r2, bucket, prefix + "network/network.json")
+    except IndexUnavailable:
+        pass
+    idx = merge_index(remote, [b["entry"] for b in built], now, network=net)
+    warnings += network_warnings(r2, bucket, prefix, built, idx.get("network"))
+    chosen = {d["meta"] for d in idx["days"]}
+    uploaded = 0
+    if not dry_run:
+        for b in built:
+            if b["entry"]["meta"] not in chosen:
+                continue
+            uploaded += _put_immutable(r2, bucket, prefix + b["entry"]["bin"], b["bin_bytes"], "application/gzip")
+            uploaded += _put_immutable(r2, bucket, prefix + b["entry"]["meta"], b["meta_bytes"], "application/json")
+        r2.put_object(Bucket=bucket, Key=prefix + "index.json", ContentType="application/json; charset=utf-8",
+                      CacheControl="public, max-age=300",
+                      Body=json.dumps(idx, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        for b in built:
+            day = b["entry"]["date"].replace("-", "")
+            # 定稿 = 沒有即時版格子，而且原始檔齊（M03A／M05A 每格都有更新版或官方確實沒有）。
+            # 只看前者會把「抓到一半停手」的日子標成 final：之後不重建、又放行刪本機原始檔。
+            complete = tdcs.day_final(c, day, ("M03A", "M05A"), st, now)
+            st["replay_published"][day] = {"stem": b["stem"], "final": (not b["entry"]["provisional"]) and complete}
+    for w in warnings:
+        log.warning(f"NETWORK_STALE: {w}")
+    return {"built": len(built), "uploaded_files": uploaded, "days_in_index": len(idx["days"]),
+            "final_through": idx["final_through"], "warnings": warnings}

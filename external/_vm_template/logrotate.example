@@ -10,6 +10,7 @@
 /var/log/fire119/*.log
 /var/log/taipower/*.log
 /var/log/wra/*.log
+/var/log/freeway-tisv/*.log
 /var/log/<app>/*.log
 {
     daily

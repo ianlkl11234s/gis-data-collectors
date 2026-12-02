@@ -233,6 +233,44 @@ DEFAULT_TARGETS: list[dict] = [
         "expected_interval_min": 1440,
         "max_success_age_min": 1440,
     },
+    # freeway_tisv（2026-12-02，尚未部署）：freeway_tisv_run.py 每輪固定一行「<name>: ok／FAILED」；
+    # tdcs＋replay 06:11、motc20 01:17 同寫 collect.log，archive 03:41 寫 archive.log。replay 另會印 NETWORK_STALE 警告（收據仍 ok）。
+    {
+        "name": "freeway_tdcs",
+        "log_path": "/var/log/freeway-tisv/collect.log",
+        "data_dir": "/var/lib/freeway-tisv/data/freeway_tdcs",
+        "run_pattern": r"\[(?:INFO|ERROR)\] tdcs: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] tdcs: ok",
+        "expected_interval_min": 1440,
+        "max_success_age_min": 1440,
+    },
+    {
+        "name": "freeway_gantry_replay",
+        "log_path": "/var/log/freeway-tisv/collect.log",
+        "data_dir": "/var/lib/freeway-tisv/data/freeway_tdcs",
+        "run_pattern": r"\[(?:INFO|ERROR)\] replay: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] replay: ok",
+        "expected_interval_min": 1440,
+        "max_success_age_min": 1440,
+    },
+    {
+        "name": "freeway_motc20",
+        "log_path": "/var/log/freeway-tisv/collect.log",
+        "data_dir": "/var/lib/freeway-tisv/data/freeway_motc20",
+        "run_pattern": r"\[(?:INFO|ERROR)\] freeway_motc20: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] freeway_motc20: ok",
+        "expected_interval_min": 1440,
+        "max_success_age_min": 1440,
+    },
+    {
+        "name": "freeway_tisv_archive",
+        "log_path": "/var/log/freeway-tisv/archive.log",
+        "data_dir": "/var/lib/freeway-tisv/data/freeway_tdcs",
+        "run_pattern": r"\[(?:INFO|ERROR)\] archive: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] archive: ok",
+        "expected_interval_min": 1440,
+        "max_success_age_min": 1440,
+    },
 ]
 
 
@@ -261,6 +299,9 @@ ARCHIVE_TARGETS: list[dict] = [
     {"app": "wra", "root": "/var/lib/wra/data",
      "collectors": ["river_water_level", "groundwater_level", "water_reservoir",
                     "water_reservoir_daily_ops", "wra_drought_alert"], "default_retention": 3},
+    # freeway-tisv：TDCS 要等資料日 +5 天定稿才歸檔，retention 要含這段（app 環境檔設 ARCHIVE_RETENTION_DAYS=10）
+    {"app": "freeway-tisv", "root": "/var/lib/freeway-tisv/data",
+     "collectors": ["freeway_tdcs", "freeway_motc20"], "default_retention": 10},
 ]
 _NON_COLLECTOR_DIRS = {"buffer", "state", ".archive-receipts", "weather_raw"}
 
