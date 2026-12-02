@@ -84,7 +84,7 @@
 |---|---|
 | macOS 本機（Python 3.13，不含 psycopg2） | 約 50 MB（3 倍量約 92 MB） |
 | 本機實跑一輪（含 psycopg2、真資料 4,912 段） | 約 75 MB |
-| CI Linux | `tests/test_road_excavation_vm.py::test_peak_rss_measurement_script` 會印出（`pytest -s`）；> 130 MB 就失敗，提醒重新評估 MemoryMax |
+| CI Linux | `tests/test_road_excavation_vm.py::test_peak_rss_measurement_script` 會印出（`pytest -s`）；> 130 MB 就失敗，提醒重新評估 MemoryMax。Linux 讀 `/proc/self/status` 的 VmHWM（`ru_maxrss` 在大行程 fork＋exec 的子行程會帶入父行程高水位，第一次 CI 就因此量到 508 MB 的假值） |
 
 ## 部署前檢查（站主用唯讀 ssh；門檻不符就先別部署，設計書 §5.4）
 

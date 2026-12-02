@@ -88,6 +88,15 @@ def mem_available_mb(path: str = "/proc/meminfo") -> int | None:
 
 
 def peak_rss_mb() -> float | None:
+    """峰值 RSS（MB）。Linux 優先讀 /proc/self/status 的 VmHWM（本行程的 mm 高水位）：
+    ru_maxrss 在「大行程 fork 後 exec」的子行程會帶入父行程的高水位（pytest 全套約 500 MB），量出來不是本行程的。"""
+    try:
+        with open("/proc/self/status", encoding="ascii") as f:
+            for line in f:
+                if line.startswith("VmHWM:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except (OSError, ValueError, IndexError):
+        pass
     try:
         import resource
         v = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss

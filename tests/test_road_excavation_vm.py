@@ -550,7 +550,9 @@ def test_peak_rss_measurement_script():
     assert r.returncode == 0, r.stderr[-500:]
     m = re.search(r"peak_rss_mb=([\d.]+)", r.stdout)
     peak = float(m.group(1))
-    print(f"\n[road_excavation] 合成資料（12-02 量級）解析＋差異 峰值 RSS = {peak} MB（{sys.platform}）")
+    import warnings
+    # pytest 的 warnings summary 會把這行留在 CI log 裡（通過的測試不印 stdout），MemoryMax 定案要看 Linux 這個數字
+    warnings.warn(f"road_excavation 合成資料（12-02 量級）解析＋差異 峰值 RSS = {peak} MB（{sys.platform}）", stacklevel=1)
     summary = json.loads(r.stdout.splitlines()[0])
     assert summary["spans"] > 5000
     if sys.platform.startswith("linux"):

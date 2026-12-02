@@ -107,6 +107,19 @@ def _pthg(n: int) -> bytes:
     return ("<屏東縣道路挖掘施工資訊>" + "".join(rows) + "</屏東縣道路挖掘施工資訊>").encode("utf-8")
 
 
+def _peak_rss_mb() -> float:
+    """Linux 讀 VmHWM；ru_maxrss 在「大行程 fork 後 exec」的子行程會帶入父行程高水位（CI 的 pytest 約 500 MB），不能用。"""
+    try:
+        with open("/proc/self/status", encoding="ascii") as f:
+            for line in f:
+                if line.startswith("VmHWM:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except (OSError, ValueError, IndexError):
+        pass
+    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return round(rss / (1024 * 1024 if sys.platform == "darwin" else 1024), 1)
+
+
 def run(scale: float = 1.0) -> dict:
     n = lambda v: max(1, int(v * scale))  # noqa: E731
     cases = [
@@ -134,8 +147,7 @@ def run(scale: float = 1.0) -> dict:
         del spans, ins, closes
         for fp in fps:
             fp.close()
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    rss_mb = round(rss / (1024 * 1024 if sys.platform == "darwin" else 1024), 1)
+    rss_mb = _peak_rss_mb()
     return {"peak_rss_mb": rss_mb, "spans": total, "input_bytes": sizes, "elapsed_s": round(time.monotonic() - t0, 2)}
 
 
