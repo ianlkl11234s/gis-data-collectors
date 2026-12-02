@@ -50,7 +50,7 @@ archive：資料日 +5 天起、六表每一格都是更新版（定稿）→ �
 - **network 不搬進收集器**：`network.py` 要 OSM pbf＋subprocess 建圖，VM 約 1 GB RAM 不適合。路網檔（`network/pairs.*.geojson`、`gantries.*.geojson`、`network/network.json`）仍由 analytics 產生發布到 R2；收集器只讀：每輪讀 R2 的 `network/network.json` 寫進 index 的 `network` 欄（讀不到就沿用舊 index 的值）。
   告警（log `NETWORK_STALE`，收據仍 ok）：① 當日 `pairs` 有不在 R2 路網 pairs 檔的門架對；② 門架座標表（freeway.gov.tw，每輪 1 個請求）內容雜湊和 VM 上一份不同（第一次只記錄）。出現時到 analytics 重建路網並發布到 R2。
 - **index 合併（保守）**：先讀 R2 現有 `index.json`，本機只「補或更新」日子，不是只列 VM 有的日子。定稿不被初步蓋；兩邊都定稿時只有缺格嚴格較少才取代；讀 R2 index 失敗（非 NoSuchKey）一律不寫；R2 沒有 index 也拒絕，除非明確 `replay --init`。雜湊檔先 head、存在不重傳；順序 days → index 最後。
-- **每日塞車量**：index 每天多 `congested_km_h`（公里·小時）、`congested_pair_slots`、`congested_slots_no_length`（全部車種車速 < 40 km/h 的門架對×5 分鐘格 × 線形長度；定義見 analytics `frontend-contract.md`，公式與 analytics `build.congestion_summary` 相同）。只放 index、不進 meta（meta 檔名不含 meta 內容雜湊，R2 immutable）。線形長度讀 R2 `network/pairs.*.geojson`（與路網警告共用一次讀取）；本機建的日子直接算，R2 既有但缺欄位（舊 index）的日子從 R2 的 meta＋bin 回算，讀不到就保持原樣並警告，路網長度讀不到時 `congested_km_h` 為 null、下一輪補（不寫 0）。
+- **每日塞車量**：index 每天多 `congested_km_h`（公里·小時）、`congested_pair_slots`、`congested_km_h_cross`、`congested_pair_slots_cross`、`congested_slots_no_length`（全部車種車速 < 40 km/h 的門架對×5 分鐘格 × 線形長度；前兩者不含 `kind=cross` 轉接路徑——線形與主線重疊、會重複計長度——cross 另列 `_cross`；定義見 analytics `frontend-contract.md`，公式與 analytics `build.congestion_summary` 相同）。只放 index、不進 meta（meta 檔名不含 meta 內容雜湊，R2 immutable）。線形長度讀 R2 `network/pairs.*.geojson`（與路網警告共用一次讀取）；本機建的日子直接算，R2 既有但缺欄位（舊 index）的日子從 R2 的 meta＋bin 回算，讀不到就保持原樣並警告，路網長度讀不到時 `congested_km_h` 為 null、下一輪補（不寫 0）。
 - 初步數字日轉更新版時換檔名（內容雜湊變），舊檔留在 R2（immutable，不刪）。
 
 ### 一次性種子（VM 起始沒有歷史）

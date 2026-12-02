@@ -44,36 +44,46 @@ ALL = V - 1
 CONGESTED_BELOW_KMH = 40     # 「塞」＝全部車種車速 < 40 km/h（用打包後的整數車速判斷，和前端看到的值一致）
 
 
-def congestion_summary(speed_all, pairs, length_km) -> dict:
+def congestion_summary(speed_all, pairs, info) -> dict:
     """每日塞車量（與 analytics build.congestion_summary 同一公式，契約見 frontend-contract.md）。
 
-    speed_all：uint8 [P][T]＝「全部車種」車速（255＝沒有車速，不算）。
-    congested_pair_slots = 車速 < 40 的（門架對, 5 分鐘時段）格數
-    congested_km_h       = Σ 這些格的線形長度(km) × 5/60（公里·小時）
-    沒有線形長度的門架對不計入公里·小時（另列 congested_slots_no_length）；整份長度表讀不到時 km_h 為 None，不寫 0。
+    speed_all：uint8 [P][T]＝「全部車種」車速（255＝沒有車速，不算）；info＝{pair: (長度 km, kind)}。
+    kind=cross（轉接路徑）線形與主線重疊，分開算：
+    congested_pair_slots / congested_km_h             不含 cross：車速 < 40 的（門架對, 5 分鐘）格數；Σ 線形長度(km) × 5/60（公里·小時）
+    congested_pair_slots_cross / congested_km_h_cross 只含 cross
+    沒有線形長度的門架對另列 congested_slots_no_length；整份長度表讀不到時 km_h 為 None，不寫 0。
     """
     per_pair = (speed_all < CONGESTED_BELOW_KMH).sum(axis=1)      # 255 不會 < 40，缺值自然排除
-    out = {"congested_km_h": None, "congested_pair_slots": int(per_pair.sum()), "congested_slots_no_length": 0}
-    if length_km is None:
+    out = {"congested_km_h": None, "congested_pair_slots": 0, "congested_km_h_cross": None,
+           "congested_pair_slots_cross": 0, "congested_slots_no_length": 0}
+    if info is None:
+        out["congested_pair_slots"] = int(per_pair.sum())
         return out
-    km = 0.0
+    km = kmx = 0.0
     for p, n in zip(pairs, per_pair):
+        n = int(n)
         if n == 0:
             continue
-        if p in length_km:
-            km += length_km[p] * int(n) * SLOT_MIN / 60
+        if p not in info:
+            out["congested_slots_no_length"] += n
+            continue
+        length, kind = info[p]
+        if kind == "cross":
+            out["congested_pair_slots_cross"] += n
+            kmx += length * n * SLOT_MIN / 60
         else:
-            out["congested_slots_no_length"] += int(n)
-    out["congested_km_h"] = round(km, 2)
+            out["congested_pair_slots"] += n
+            km += length * n * SLOT_MIN / 60
+    out["congested_km_h"], out["congested_km_h_cross"] = round(km, 2), round(kmx, 2)
     return out
 
 
 def pair_lengths(fc) -> dict | None:
-    """路網 pairs geojson → {pair: 長度 km}；沒有 geojson 回 None。"""
+    """路網 pairs geojson → {pair: (長度 km, kind)}；沒有 geojson 回 None。"""
     if fc is None:
         return None
-    return {f["properties"]["pair"]: f["properties"]["length_m"] / 1000 for f in fc.get("features", [])
-            if f["properties"].get("length_m") is not None}
+    return {f["properties"]["pair"]: (f["properties"]["length_m"] / 1000, f["properties"].get("kind"))
+            for f in fc.get("features", []) if f["properties"].get("length_m") is not None}
 
 
 class IndexUnavailable(Exception):
@@ -334,8 +344,8 @@ def network_warnings(r2, bucket, prefix, built: list, remote_net, pairs_fc=None)
 
 
 def _needs_congestion(d: dict, lengths) -> bool:
-    """欄位沒有（舊 R2 index）、或上次長度讀不到（km_h 為 None）而這次讀得到 → 要補。"""
-    return "congested_pair_slots" not in d or (d.get("congested_km_h") is None and lengths is not None)
+    """欄位沒有（舊 R2 index、或只有舊版不分 cross 的欄位）、或上次長度讀不到（km_h 為 None）而這次讀得到 → 要補。"""
+    return "congested_pair_slots_cross" not in d or (d.get("congested_km_h") is None and lengths is not None)
 
 
 def enrich_congestion(idx: dict, built: list, lengths, r2, bucket: str, prefix: str) -> list:

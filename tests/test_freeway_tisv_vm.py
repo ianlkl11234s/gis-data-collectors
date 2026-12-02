@@ -697,14 +697,14 @@ def _slow_day(c, day, speed, n=20):
     _write_slots(c, day, "M03A", "revised", n, lambda ts: [[ts.replace("/", "-"), "01F0001S", "S", 31, 12]])
 
 
-def _pairs_fc(length_m=2400):
-    return {"features": [{"properties": {"pair": PAIR, "length_m": length_m}}]}
+def _pairs_fc(length_m=2400, kind="same"):
+    return {"features": [{"properties": {"pair": PAIR, "length_m": length_m, "kind": kind}}]}
 
 
 def _seed_r2(day_obj, fc=None, with_fields=False):
     """R2 上已有 day_obj（build_day 的結果）與只含該日的 index；舊 index 沒有塞車量欄位。"""
     e = dict(day_obj["entry"])
-    for k in ("congested_km_h", "congested_pair_slots", "congested_slots_no_length"):
+    for k in ("congested_km_h", "congested_pair_slots", "congested_km_h_cross", "congested_pair_slots_cross", "congested_slots_no_length"):
         e.pop(k, None)
     objs = {PFX + "index.json": json.dumps({"network": {"pairs": {"path": "network/p.geojson"}}, "days": [e]}).encode(),
             PFX + e["meta"]: day_obj["meta_bytes"], PFX + e["bin"]: day_obj["bin_bytes"]}
@@ -716,10 +716,14 @@ def _seed_r2(day_obj, fc=None, with_fields=False):
 def test_congestion_summary_threshold_units_and_missing():
     import numpy as np
     sp = np.array([[39, 40, 255, 0], [10, 10, 10, 255]], dtype=np.uint8)
-    out = R.congestion_summary(sp, ["a", "b"], {"a": 6.0, "b": 1.2})
+    out = R.congestion_summary(sp, ["a", "b"], {"a": (6.0, "same"), "b": (1.2, "same")})
     assert out["congested_pair_slots"] == 5                                   # 39、0、10×3；40 與 255 不算
     assert out["congested_km_h"] == round(6.0 * 2 * 5 / 60 + 1.2 * 3 * 5 / 60, 2)
-    assert R.congestion_summary(sp, ["a", "b"], {"a": 6.0})["congested_slots_no_length"] == 3
+    assert out["congested_pair_slots_cross"] == 0 and out["congested_km_h_cross"] == 0
+    assert R.congestion_summary(sp, ["a", "b"], {"a": (6.0, "same")})["congested_slots_no_length"] == 3
+    x = R.congestion_summary(sp, ["a", "b"], {"a": (6.0, "same"), "b": (1.2, "cross")})   # cross 排除、另列
+    assert x["congested_pair_slots"] == 2 and x["congested_pair_slots_cross"] == 3
+    assert x["congested_km_h"] == round(6.0 * 2 * 5 / 60, 2) and x["congested_km_h_cross"] == round(1.2 * 3 * 5 / 60, 2)
     none = R.congestion_summary(sp, ["a", "b"], None)                         # 長度讀不到：不可寫 0
     assert none["congested_km_h"] is None and none["congested_pair_slots"] == 5
 
@@ -779,3 +783,15 @@ def test_run_enrich_failure_keeps_entry_and_warns(tmp_path, monkeypatch):
     out = R.run(c, r2, {"fetch": {}, "archived": {}, "replay_published": {}}, datetime(2026, 12, 12, tzinfo=TZ), days=[])
     d = json.loads(r2.objs[PFX + "index.json"])["days"][0]
     assert "congested_km_h" not in d and any("塞車量欄位算不出來" in w for w in out["warnings"])
+
+
+def test_run_excludes_cross_pairs_from_main_number(tmp_path, monkeypatch):
+    monkeypatch.setenv("R2_BUCKET", "bk")
+    c = make_cfg(tmp_path)
+    _slow_day(c, "20261120", 30)
+    old = R.build_day(c, "20261120")
+    r2 = _seed_r2(old, fc=_pairs_fc(kind="cross"))
+    R.run(c, r2, {"fetch": {}, "archived": {}, "replay_published": {}}, datetime(2026, 12, 12, tzinfo=TZ), days=[])
+    d = json.loads(r2.objs[PFX + "index.json"])["days"][0]
+    assert d["congested_km_h"] == 0 and d["congested_pair_slots"] == 0
+    assert d["congested_pair_slots_cross"] == 20 and d["congested_km_h_cross"] == round(2.4 * 20 * 5 / 60, 2)
