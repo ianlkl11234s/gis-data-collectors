@@ -634,19 +634,25 @@ def test_fix4_unused_env_removed():
     assert "allow_empty_index" not in T.cfg()
 
 
-def test_fix5_archive_busy_when_tdcs_or_motc20_running(tmp_path, monkeypatch):
+def test_fix5_archive_sections_lock_independently(tmp_path, monkeypatch):
     monkeypatch.setenv("S3_BUCKET", "b")
     import freeway_tisv_run as RUN
-    called = []
+    called = {"tdcs": 0, "motc20": 0}
     monkeypatch.setattr(RUN, "_s3", lambda c: FakeS3())
-    monkeypatch.setattr(D, "archive_pass", lambda *a, **k: called.append(1) or {"archived": 0, "blocked": [], "failed": 0})
-    receipts = []
+    monkeypatch.setattr(D, "archive_pass", lambda *a, **k: called.__setitem__("tdcs", called["tdcs"] + 1) or {"archived": 0, "blocked": [], "failed": 0})
+    monkeypatch.setattr(M, "archive_pass", lambda *a, **k: called.__setitem__("motc20", called["motc20"] + 1) or {"archived": 0, "failed": 0})
     state = tmp_path / "root" / "state"
-    for job in ("tdcs", "motc20"):
-        with T.JobLock(state, job) as held:
-            assert held.ok
-            assert _run_main(monkeypatch, tmp_path, ["archive"], receipts, keep_bucket=True) == 0
-    assert called == []
+    receipts = []
+    with T.JobLock(state, "motc20") as held:          # motc20 回補佔鎖：TDCS 仍要歸檔
+        assert held.ok
+        assert _run_main(monkeypatch, tmp_path, ["archive"], receipts, keep_bucket=True) == 0
+    assert called == {"tdcs": 1, "motc20": 0}
+    assert ("freeway_tisv_archive", True) in receipts and ("freeway_tisv_archive_motc20", True) in receipts
+    called.update(tdcs=0, motc20=0)
+    with T.JobLock(state, "tdcs") as held:            # tdcs 在跑：只略過 TDCS 段
+        assert held.ok
+        assert _run_main(monkeypatch, tmp_path, ["archive"], [], keep_bucket=True) == 0
+    assert called == {"tdcs": 0, "motc20": 1}
 
 
 def test_fix6_manual_replay_uses_tdcs_lock(tmp_path, monkeypatch):

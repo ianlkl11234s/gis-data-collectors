@@ -29,7 +29,7 @@ import tisv_common as T  # noqa: E402
 
 
 RECEIPT_NAMES = {"tdcs": "freeway_tdcs", "replay": "freeway_gantry_replay", "freeway_motc20": "freeway_motc20",
-                 "archive": "freeway_tisv_archive",
+                 "archive": "freeway_tisv_archive", "archive_motc20": "freeway_tisv_archive_motc20",
                  "motc20_backfill": "freeway_motc20_backfill"}   # 回補獨立名稱，不列入 health_report DEFAULT_TARGETS
 
 
@@ -150,22 +150,31 @@ def cmd_archive(c, a) -> int:
     now = T.now()
     s3 = _s3(c)
     rc = 0
-    # 歸檔會刪本機檔：和 tdcs（含 replay）、motc20 同時跑會刪到正在讀寫的目錄，所以兩把鎖都要拿到
-    with T.JobLock(c["state"], "tdcs") as l1, T.JobLock(c["state"], "motc20") as l2:
-        if not (l1.ok and l2.ok):
-            return _busy("archive", "tdcs 或 motc20（含回補）還在跑，下次再歸檔")
-        st = tdcs.load_state(c)
-        try:
-            r1 = tdcs.archive_pass(s3, c, st, now)
-            tdcs.save_state(c, st)
+    # 歸檔會刪本機檔：各段只拿自己那條線的鎖（TDCS 段拿 tdcs 鎖、motc20 段拿 motc20 鎖），
+    # busy 只略過自己那段，所以 motc20 回補期間 TDCS（含 M06A）照常歸檔、不在 VM 堆積。
+    with T.JobLock(c["state"], "tdcs") as lock:
+        if not lock.ok:
+            rc |= _busy("archive", "tdcs 或手動 replay 還在跑，TDCS 下次再歸檔")
+        else:
+            st = tdcs.load_state(c)
+            try:
+                r1 = tdcs.archive_pass(s3, c, st, now)
+                tdcs.save_state(c, st)
+                if r1["blocked"]:
+                    logging.warning("archive blocked: " + "; ".join(r1["blocked"][:10]))
+                rc |= _finish("archive", r1["failed"] == 0, f"tdcs={r1['archived']} blocked={len(r1['blocked'])}")
+            except Exception as e:  # noqa: BLE001
+                rc |= _finish("archive", False, f"{type(e).__name__}: {e}")
+    with T.JobLock(c["state"], "motc20") as lock:
+        if not lock.ok:
+            rc |= _busy("archive_motc20", "motc20（含回補）還在跑，motc20 下次再歸檔")
+        else:
             ms = motc20.load_state(c)
-            r2 = motc20.archive_pass(s3, c, ms, now)
-            detail = f"tdcs={r1['archived']} blocked={len(r1['blocked'])} motc20={r2['archived']}"
-            if r1["blocked"]:
-                logging.warning("archive blocked: " + "; ".join(r1["blocked"][:10]))
-            rc = _finish("archive", r1["failed"] == 0 and r2["failed"] == 0, detail)
-        except Exception as e:  # noqa: BLE001
-            rc = _finish("archive", False, f"{type(e).__name__}: {e}")
+            try:
+                r2 = motc20.archive_pass(s3, c, ms, now)
+                rc |= _finish("archive_motc20", r2["failed"] == 0, f"motc20={r2['archived']}")
+            except Exception as e:  # noqa: BLE001
+                rc |= _finish("archive_motc20", False, f"{type(e).__name__}: {e}")
     return rc
 
 
