@@ -41,6 +41,41 @@ V = len(VEHICLE_TYPES) + 1
 ALL = V - 1
 
 
+CONGESTED_BELOW_KMH = 40     # 「塞」＝全部車種車速 < 40 km/h（用打包後的整數車速判斷，和前端看到的值一致）
+
+
+def congestion_summary(speed_all, pairs, length_km) -> dict:
+    """每日塞車量（與 analytics build.congestion_summary 同一公式，契約見 frontend-contract.md）。
+
+    speed_all：uint8 [P][T]＝「全部車種」車速（255＝沒有車速，不算）。
+    congested_pair_slots = 車速 < 40 的（門架對, 5 分鐘時段）格數
+    congested_km_h       = Σ 這些格的線形長度(km) × 5/60（公里·小時）
+    沒有線形長度的門架對不計入公里·小時（另列 congested_slots_no_length）；整份長度表讀不到時 km_h 為 None，不寫 0。
+    """
+    per_pair = (speed_all < CONGESTED_BELOW_KMH).sum(axis=1)      # 255 不會 < 40，缺值自然排除
+    out = {"congested_km_h": None, "congested_pair_slots": int(per_pair.sum()), "congested_slots_no_length": 0}
+    if length_km is None:
+        return out
+    km = 0.0
+    for p, n in zip(pairs, per_pair):
+        if n == 0:
+            continue
+        if p in length_km:
+            km += length_km[p] * int(n) * SLOT_MIN / 60
+        else:
+            out["congested_slots_no_length"] += int(n)
+    out["congested_km_h"] = round(km, 2)
+    return out
+
+
+def pair_lengths(fc) -> dict | None:
+    """路網 pairs geojson → {pair: 長度 km}；沒有 geojson 回 None。"""
+    if fc is None:
+        return None
+    return {f["properties"]["pair"]: f["properties"]["length_m"] / 1000 for f in fc.get("features", [])
+            if f["properties"].get("length_m") is not None}
+
+
 class IndexUnavailable(Exception):
     pass
 
@@ -152,8 +187,10 @@ def read_day(c: dict, product: str, day: str) -> dict:
             "volume": vol.astype("<u2"), "speed": spd.astype(np.uint8) if is_pair else None, "stats": st}
 
 
-def build_day(c: dict, day: str, now: datetime | None = None):
-    """建一天，回傳 {"entry", "meta_bytes", "bin_bytes", "meta_name", "bin_name"}；原始檔不足（< MIN_SLOTS 格）回 None。"""
+def build_day(c: dict, day: str, now: datetime | None = None, lengths: dict | None = None):
+    """建一天，回傳 {"entry", "meta_bytes", "bin_bytes", "stem", "pairs", "speed_all"}；原始檔不足（< MIN_SLOTS 格）回 None。
+    lengths＝{門架對: 線形長度 km}（None＝讀不到，entry 的 congested_km_h 為 None）；塞車量欄位只放 index entry，不進 meta
+    （meta 檔名不含 meta 內容雜湊，R2 上 immutable，改了舊檔名不會更新）。"""
     now = now or T.now()
     m5, m3 = read_day(c, "M05A", day), read_day(c, "M03A", day)
     if min(SLOTS - m5["stats"]["slots_missing"], SLOTS - m3["stats"]["slots_missing"]) < MIN_SLOTS:
@@ -205,7 +242,9 @@ def build_day(c: dict, day: str, now: datetime | None = None):
              "meta": f"days/{stem}.json", "bin": meta["bin"]["path"], "bin_bytes": len(gz),
              "pairs": len(m5["pairs"]), "gantries": len(m3["keys"]),
              "slots_missing": max(s5["slots_missing"], s3["slots_missing"])}
-    return {"entry": entry, "meta_bytes": meta_bytes, "bin_bytes": gz, "stem": stem, "pairs": m5["pairs"]}
+    speed_all = m5["speed"][:, ALL, :]
+    entry.update(congestion_summary(speed_all, m5["pairs"], lengths))
+    return {"entry": entry, "meta_bytes": meta_bytes, "bin_bytes": gz, "stem": stem, "pairs": m5["pairs"], "speed_all": speed_all}
 
 
 # ---------- index 合併 ----------
@@ -266,17 +305,25 @@ def _put_immutable(r2, bucket, key, body, ctype) -> bool:
     return True
 
 
-def network_warnings(r2, bucket, prefix, built: list, remote_net) -> list:
-    """當日 pairs 不在 R2 路網 pairs 檔裡 → 警告。讀不到路網檔就說讀不到（不當作沒問題）。"""
+def read_pairs_fc(r2, bucket, prefix, remote_net):
+    """讀 R2 路網 pairs geojson → (fc 或 None, 警告或 None)。讀不到就說讀不到（不當作沒問題）。"""
     path = ((remote_net or {}).get("pairs") or {}).get("path")
     if not path:
-        return ["路網資訊讀不到（R2 index 沒有 network.pairs.path）"]
+        return None, "路網資訊讀不到（R2 index 沒有 network.pairs.path）"
     try:
         fc = r2_get_json(r2, bucket, prefix + path)
     except IndexUnavailable as e:
-        return [f"路網 pairs 檔讀取失敗：{e}"]
+        return None, f"路網 pairs 檔讀取失敗：{e}"
     if fc is None:
-        return [f"路網 pairs 檔不存在：{path}"]
+        return None, f"路網 pairs 檔不存在：{path}"
+    return fc, None
+
+
+def network_warnings(r2, bucket, prefix, built: list, remote_net, pairs_fc=None) -> list:
+    """當日 pairs 不在 R2 路網 pairs 檔裡 → 警告。pairs_fc 給 (fc, 警告) 時不重讀。"""
+    fc, warn = pairs_fc if pairs_fc is not None else read_pairs_fc(r2, bucket, prefix, remote_net)
+    if fc is None:
+        return [warn]
     have = {f["properties"]["pair"] for f in fc["features"]}
     out = []
     for b in built:
@@ -284,6 +331,35 @@ def network_warnings(r2, bucket, prefix, built: list, remote_net) -> list:
         if new:
             out.append(f"{b['entry']['date']} 有 {len(new)} 個門架對不在路網檔（例 {new[:3]}）")
     return out
+
+
+def _needs_congestion(d: dict, lengths) -> bool:
+    """欄位沒有（舊 R2 index）、或上次長度讀不到（km_h 為 None）而這次讀得到 → 要補。"""
+    return "congested_pair_slots" not in d or (d.get("congested_km_h") is None and lengths is not None)
+
+
+def enrich_congestion(idx: dict, built: list, lengths, r2, bucket: str, prefix: str) -> list:
+    """合併後的 index 每一天都要有塞車量欄位：本機剛建的直接算；R2 既有（或本機沒重建）的從 R2 的 meta＋bin 回算，
+    數值對應 index 實際指向的那個 bin。算不出來就保持原樣（不寫 0），回傳警告。"""
+    by_meta = {b["entry"]["meta"]: b for b in built}
+    warns = []
+    for d in idx["days"]:
+        if not _needs_congestion(d, lengths):
+            continue
+        try:
+            b = by_meta.get(d["meta"])
+            if b is not None:
+                sp, pairs = b["speed_all"], b["pairs"]
+            else:
+                meta = r2_get_json(r2, bucket, prefix + d["meta"])
+                raw = gzip.decompress(r2.get_object(Bucket=bucket, Key=prefix + d["bin"])["Body"].read())
+                a = meta["arrays"]["m05a_speed"]
+                sp = np.frombuffer(raw, np.uint8, a["length"], a["offset"]).reshape(a["shape"])[:, -1, :]
+                pairs = meta["pairs"]
+            d.update(congestion_summary(sp, pairs, lengths))
+        except Exception as e:  # noqa: BLE001
+            warns.append(f"{d['date']} 塞車量欄位算不出來（沿用原值）：{e}")
+    return warns
 
 
 def check_gantry_table(client, c: dict) -> str | None:
@@ -330,7 +406,10 @@ def run(c: dict, r2, st: dict, now: datetime, client=None, init: bool = False, d
     except IndexUnavailable:
         pass
     idx = merge_index(remote, [b["entry"] for b in built], now, network=net)
-    warnings += network_warnings(r2, bucket, prefix, built, idx.get("network"))
+    pairs_fc = read_pairs_fc(r2, bucket, prefix, idx.get("network"))
+    warnings += network_warnings(r2, bucket, prefix, built, idx.get("network"), pairs_fc)
+    lengths = pair_lengths(pairs_fc[0])
+    cong_warnings = enrich_congestion(idx, built, lengths, r2, bucket, prefix)
     chosen = {d["meta"] for d in idx["days"]}
     uploaded = 0
     if not dry_run:
@@ -350,5 +429,8 @@ def run(c: dict, r2, st: dict, now: datetime, client=None, init: bool = False, d
             st["replay_published"][day] = {"stem": b["stem"], "final": (not b["entry"]["provisional"]) and complete}
     for w in warnings:
         log.warning(f"NETWORK_STALE: {w}")
+    for w in cong_warnings:
+        log.warning(f"CONGESTION: {w}")
+    warnings += cong_warnings
     return {"built": len(built), "uploaded_files": uploaded, "days_in_index": len(idx["days"]),
             "final_through": idx["final_through"], "warnings": warnings}
