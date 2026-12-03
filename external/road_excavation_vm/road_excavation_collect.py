@@ -548,8 +548,7 @@ def run_round(args, now: datetime | None = None, session=None, sleep=time.sleep,
                 (state_dir / "ALERT_degraded").unlink(missing_ok=True)
     runner.pop("running", None)
     _save_json(runner_path, runner)
-    if not args.dry_run:  # 試跑不推進各單位排程，否則下一輪正式跑會以為都剛抓過
-        _save_json(units_path, units_state)
+    _save_json(units_path, units_state)
     rss = peak_rss_mb()
     health.setdefault("runner", {}).update(
         degrade_level=runner.get("degrade_level", 0),
