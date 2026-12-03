@@ -6,6 +6,7 @@
   freeway_tisv_run.py motc20 --backfill-start 2026-06-02 --backfill-end 2026-12-01   # 回補，舊到新、可中斷續跑、每天抓完立即歸檔
   freeway_tisv_run.py archive              # 每日：定稿日／完成日打包 S3、核對、刪本機
   freeway_tisv_run.py replay [--init] [--dry-run]   # 只建包＋發布（不抓），--dry-run 只印合併後 index 摘要、不寫 R2
+  freeway_tisv_run.py cms [--day YYYY-MM-DD] [--init] [--dry-run]   # 只產國道看板文字回放包＋發布（motc20 每日抓完後也會自動跑一次）
 
 每次執行結束固定印一行 `<name>: ok` 或 `<name>: FAILED`（health_report 的 run_pattern 用），並寫 collector_status 執行收據。
 """
@@ -22,6 +23,7 @@ from pathlib import Path
 APP_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP_DIR))
 
+import cms_replay  # noqa: E402
 import motc20  # noqa: E402
 import replay  # noqa: E402
 import tdcs  # noqa: E402
@@ -30,7 +32,8 @@ import tisv_common as T  # noqa: E402
 
 RECEIPT_NAMES = {"tdcs": "freeway_tdcs", "replay": "freeway_gantry_replay", "freeway_motc20": "freeway_motc20",
                  "archive": "freeway_tisv_archive", "archive_motc20": "freeway_tisv_archive_motc20",
-                 "motc20_backfill": "freeway_motc20_backfill"}   # 回補獨立名稱，不列入 health_report DEFAULT_TARGETS
+                 "motc20_backfill": "freeway_motc20_backfill",   # 回補獨立名稱，不列入 health_report DEFAULT_TARGETS
+                 "freeway_cms_replay": "freeway_cms_replay"}
 
 
 def _finish(name: str, ok: bool, detail: str, records: int = 0, source_date: str | None = None, expected_min: int = 1440) -> int:
@@ -111,6 +114,34 @@ def cmd_replay(c, a) -> int:
         return rc
 
 
+def _cms(c, st, now, days, init=False, dry_run=False) -> int:
+    """國道看板文字回放：產包＋發布。呼叫端要已持有 motc20 鎖（同時只跑一份、擋住 03:41 歸檔刪檔）。
+    自成一份收據 freeway_cms_replay；任何失敗只影響它自己。"""
+    name = "freeway_cms_replay"
+    try:
+        r2 = T.r2_client()
+        if r2 is None:
+            return _finish(name, True, "skipped（沒有 R2_* 環境變數，未發布）")
+        s = cms_replay.run(c, r2, st, now, days, init=init, dry_run=dry_run)
+        detail = (f"built={s['built']} uploaded={s['uploaded_files']} index_written={s['index_written']} "
+                  f"days_in_index={s['days_in_index']} skipped={len(s['skipped'])}" + (" dry-run" if dry_run else ""))
+        return _finish(name, True, detail, records=s["built"], source_date=s["last_date"] and s["last_date"].replace("-", ""))
+    except cms_replay.LowMemory as e:
+        return _busy(name, f"{e}，本輪略過")
+    except Exception as e:  # noqa: BLE001
+        return _finish(name, False, f"{type(e).__name__}: {e}")
+
+
+def cmd_cms(c, a) -> int:
+    st = motc20.load_state(c)
+    now = T.now()
+    with T.JobLock(c["state"], "motc20") as lock:
+        if not lock.ok:
+            return _busy("freeway_cms_replay", "motc20（含回補）或另一個 cms 還在跑")
+        days = [a.day.replace("-", "")] if a.day else cms_replay.candidate_days(c, st)
+        return _cms(c, st, now, days, init=a.init, dry_run=a.dry_run)
+
+
 def cmd_motc20(c, a) -> int:
     now = T.now()
     st = motc20.load_state(c)
@@ -132,16 +163,25 @@ def cmd_motc20(c, a) -> int:
         try:
             res = motc20.run_days(client, c, days, st, now, s3=s3, archive_each=backfill)
             ok = res["failed"] == 0
-            return _finish(name, ok,
-                           f"days={len(days)} {res} requests={client.n} bytes={client.bytes}", records=client.n,
-                           source_date=days[-1] if days else None)
+            rc = _finish(name, ok,
+                         f"days={len(days)} {res} requests={client.n} bytes={client.bytes}", records=client.n,
+                         source_date=days[-1] if days else None)
         except KeyboardInterrupt:
             logging.warning(f"{name}: 中斷（可續跑；已完成的日子記在 state/motc20_state.json）")
             return 130
         except T.TooManyErrors as e:
-            return _finish(name, False, f"連續失敗，停手：{e}")
+            rc = _finish(name, False, f"連續失敗，停手：{e}")
         except Exception as e:  # noqa: BLE001
-            return _finish(name, False, f"{type(e).__name__}: {e}")
+            rc = _finish(name, False, f"{type(e).__name__}: {e}")
+        if not backfill:   # 回補每天歸檔就刪檔，不在這裡產包（歷史日子走種子）
+            try:
+                have = set(cms_replay.candidate_days(c, st))
+            except Exception as e:  # noqa: BLE001  掃目錄失敗也不能影響 motc20 的結果
+                have = set()
+                _finish("freeway_cms_replay", False, f"{type(e).__name__}: {e}")
+            else:
+                _cms(c, st, now, [d for d in days if d in have])
+        return rc
 
 
 def cmd_archive(c, a) -> int:
@@ -195,6 +235,10 @@ def main(argv=None) -> int:
     r = sub.add_parser("replay")
     r.add_argument("--init", action="store_true", help="允許 R2 沒有 index.json 時從空開始（首次種子前不要用）")
     r.add_argument("--dry-run", action="store_true")
+    k = sub.add_parser("cms")
+    k.add_argument("--day", help="YYYY-MM-DD；不給＝本機還在的所有 complete 日子")
+    k.add_argument("--init", action="store_true", help="允許 R2 沒有 index.json 時從空開始（首次種子前不要用）")
+    k.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     if a.cmd == "motc20" and bool(a.backfill_start) != bool(a.backfill_end):
         ap.error("--backfill-start 與 --backfill-end 要一起給")
@@ -203,7 +247,7 @@ def main(argv=None) -> int:
     if os.environ.get("FREEWAY_DRY_CHECK"):
         logging.info(f"設定 OK：{ {k: str(v) for k, v in c.items()} }")
         return 0
-    return {"tdcs": cmd_tdcs, "motc20": cmd_motc20, "archive": cmd_archive, "replay": cmd_replay}[a.cmd](c, a)
+    return {"tdcs": cmd_tdcs, "motc20": cmd_motc20, "archive": cmd_archive, "replay": cmd_replay, "cms": cmd_cms}[a.cmd](c, a)
 
 
 if __name__ == "__main__":
