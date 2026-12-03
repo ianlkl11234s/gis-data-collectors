@@ -67,8 +67,8 @@
 |---|---|
 | 不重疊 | `flock -n -E 75 /run/lock/road-excavation.lock`；被占用記 WARNING 跳過 |
 | 單次逾時 | `timeout -k 15 300`；runner 自己 240 秒軟期限，超過就把剩下的單位留到下一輪 |
-| 記憶體上限 | `systemd-run --scope -p MemoryMax=200M -p MemorySwapMax=0`；VM 沒有 systemd／cgroup v2 時改 `ROAD_EXCAVATION_MEM_MODE=ulimit`。**200 MB ＝ CI Linux 峰值 × 1.5 以上**（見下） |
-| 記憶體門檻 | 啟動讀 `/proc/meminfo`，`MemAvailable < 300 MB` 就跳過本輪並記錄 |
+| 記憶體上限 | `systemd-run --scope -p MemoryMax=120M -p MemorySwapMax=0`；VM 沒有 systemd／cgroup v2 時改 `ROAD_EXCAVATION_MEM_MODE=ulimit`。**200 MB ＝ CI Linux 峰值 × 1.5 以上**（見下） |
+| 記憶體門檻 | 啟動讀 `/proc/meminfo`，`MemAvailable < 200 MB` 就跳過本輪並記錄（2026-12-03 站主同意：VM 有長時間補抓工作，可用記憶體常在 300 MB 上下，上限收緊到 120 MB、門檻降到 200 MB） |
 | 低優先 | `nice -n 10`、`ionice -c3` |
 | 串流解析 | 下載 `stream=True` 寫暫存檔、單檔上限 20 MB；KML／XML 用 `iterparse` 逐筆 `clear()`、JSON 用 `ijson`、CSV 逐列；一次一個單位 |
 | 略過時段 | cron 不排 00:53、01:23（moa 00:53 起最長 55 分鐘）、03:23（03:00–03:37 各收集器歸檔）；runner 另有 `SKIP_WINDOWS=00:50-01:50,03:00-03:40` |
@@ -122,7 +122,7 @@ pulse-secret-run vm-env-sync --src moa-opendata --dst road-excavation --keys SUP
 |---|---|---|---|
 | 每輪耗時 | collect.log「本輪結束 … elapsed=」 | p95 < 60 秒（含請求間隔 2 秒 × 25） | > 180 秒或出現降頻 |
 | 峰值 RSS | 同上 `rss=` | < 上限的 75% | 接近上限或 exit 137 |
-| MemAvailable／swap／load | vmstat.log | 最小 ≥ 300 MB；load < 1.0 | < 300 MB 本支開始跳過 |
+| MemAvailable／swap／load | vmstat.log | 最小 ≥ 200 MB；load < 1.0 | < 200 MB 本支開始跳過；< 150 MB 停排程 |
 | flock 跳過、exit 137、exit 124 | collect.log | 0 | 任何一次都要看原因 |
 | 每輪寫入列數 | collect.log「new=… closed=…」 | 白天每輪數十列 | 每輪數千列（＝hash 不穩定，會灌爆表）；**北市換日是否整批重來**（設計書 §10）看隔天 0 點前後 |
 | 其他收集器 | health_report 日報 | 無新紅燈 | fire119／waste 成功率下降 |

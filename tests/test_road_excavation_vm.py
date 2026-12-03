@@ -563,8 +563,8 @@ def test_peak_rss_measurement_script():
     summary = json.loads(r.stdout.splitlines()[0])
     assert summary["spans"] > 5000
     if sys.platform.startswith("linux"):
-        # MemoryMax 暫定 200 MB ＝ 峰值 × 1.5 以上；超過 130 MB 就要重新評估
-        assert peak < 130, f"峰值 {peak} MB × 1.5 超過 MemoryMax 200 MB"
+        # MemoryMax 120 MB ＝ 峰值 × 1.5 以上；超過 80 MB 就要重新評估
+        assert peak < 80, f"峰值 {peak} MB × 1.5 超過 MemoryMax 120 MB"
 
 
 # ── 監控／歸檔登記 ────────────────────────────────────────────────────

@@ -7,7 +7,7 @@ LOG=${ROAD_EXCAVATION_LOG:-/var/log/road-excavation/collect.log}
 LOCK=${ROAD_EXCAVATION_LOCK:-/run/lock/road-excavation.lock}
 OFFSET=${ROAD_EXCAVATION_SECOND_OFFSET:-35}        # 秒偏移：避開 :00 秒起跑的垃圾車／ship／isohe 與 fire119 的 :25
 MEM_MODE=${ROAD_EXCAVATION_MEM_MODE:-systemd}      # systemd（cgroup MemoryMax，預設）| ulimit（位址空間上限）| off
-MEM_MAX_MB=${ROAD_EXCAVATION_MEM_MAX_MB:-200}      # systemd 模式：實際記憶體上限，並禁用 swap（以 CI Linux 峰值 × 1.5 定案，見 README）
+MEM_MAX_MB=${ROAD_EXCAVATION_MEM_MAX_MB:-120}      # systemd 模式：實際記憶體上限，並禁用 swap（以 CI Linux 峰值 × 1.5 定案，見 README）
 ULIMIT_VMEM_MB=${ROAD_EXCAVATION_ULIMIT_VMEM_MB:-600}
 TIMEOUT_SEC=${ROAD_EXCAVATION_TIMEOUT_SEC:-300}
 
