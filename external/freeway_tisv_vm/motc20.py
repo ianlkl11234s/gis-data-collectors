@@ -50,7 +50,7 @@ def state_path(c):
 
 def load_state(c) -> dict:
     st = T.load_json(state_path(c), {})
-    st.setdefault("done", {})       # day -> "complete" | "empty"
+    st.setdefault("done", {})       # day -> "complete" | "empty" | "incomplete"（incomplete 會重試、不歸檔）
     st.setdefault("archived", {})   # day -> s3 key
     return st
 
@@ -75,6 +75,7 @@ def fetch_day(client, c: dict, day: str, now: datetime) -> str:
         T.save_json(mpath, man)
         return "empty"
     got = 0
+    failed = []   # 目錄頁列了、下載卻 404 的檔：這一天不算完整，留著下次重試
     try:
         for folder, files in plan.items():
             for name in files:
@@ -85,8 +86,7 @@ def fetch_day(client, c: dict, day: str, now: datetime) -> str:
                 code, _, hdr = client.get(f"{T.MOTC20_URL}/{folder}/{day}/{name}", timeout=120, dest=dest, compress="none")
                 key = f"{folder}/{name}"
                 if code == 404:
-                    if key not in man["missing"]:
-                        man["missing"].append(key)
+                    failed.append(key)
                     continue
                 man["files"][key] = {"bytes": dest.stat().st_size, "last_modified": hdr.get("Last-Modified")}
                 got += 1
@@ -95,15 +95,21 @@ def fetch_day(client, c: dict, day: str, now: datetime) -> str:
     finally:
         man["fetched_at"] = now.isoformat(timespec="seconds")
         T.save_json(mpath, man)
+    man["missing"] = failed
+    if failed:
+        man["complete"] = False
+        T.save_json(mpath, man)
+        log.warning(f"motc20 {day}: {len(failed)} 個目錄頁列出的檔下載 404，標為 incomplete（下次重試、不歸檔）")
+        return "incomplete"
     man["complete"] = True
     T.save_json(mpath, man)
     return "complete"
 
 
 def run_days(client, c: dict, days: list, st: dict, now: datetime, s3=None, archive_each: bool = False) -> dict:
-    res = {"complete": 0, "empty": 0, "skipped": 0, "failed": 0}
+    res = {"complete": 0, "empty": 0, "incomplete": 0, "skipped": 0, "failed": 0}
     for day in days:
-        if day in st["done"] or day in st["archived"]:
+        if st["done"].get(day, "incomplete") != "incomplete" or day in st["archived"]:
             res["skipped"] += 1
             continue
         if s3 is not None and c["bucket"] and T.head_size(s3, c["bucket"], s3_key(day)) is not None:
@@ -165,14 +171,16 @@ def archive_pass(s3, c: dict, st: dict, now: datetime) -> dict:
 def daily_days(c: dict, st: dict, now: datetime) -> list:
     """昨天；上次完成之後漏掉的日子一併補（最多 MOTC20_CATCHUP_DAYS 天，舊到新）。"""
     yesterday = now - timedelta(days=1)
-    known = sorted(set(st["done"]) | set(st["archived"]))
+    known = sorted({d for d, r in st["done"].items() if r != "incomplete"} | set(st["archived"]))
     start = T.parse_day(known[-1]) + timedelta(days=1) if known else yesterday
     start = max(start, yesterday - timedelta(days=c["motc20_catchup_days"] - 1))
     out, d = [], start
     while d.date() <= yesterday.date():
         out.append(T.day_str(d))
         d += timedelta(days=1)
-    return out
+    window = T.day_str(yesterday - timedelta(days=c["motc20_catchup_days"] - 1))
+    retry = [x for x, r in st["done"].items() if r == "incomplete" and x >= window and x not in out]
+    return sorted(out + retry)
 
 
 def backfill_days(start: str, end: str) -> list:
