@@ -11,7 +11,7 @@ if ! python3 -c 'import requests, boto3, numpy, psycopg2, dotenv' 2>/dev/null; t
   if pip3 install --help 2>/dev/null | grep -q break-system-packages; then PIP_FLAGS="--break-system-packages"; fi
   pip3 install $PIP_FLAGS --quiet 'numpy>=1.26' 'boto3>=1.28' 'psycopg2-binary>=2.9' 'python-dotenv'
 fi
-for f in tisv_common.py tdcs.py replay.py motc20.py freeway_tisv_run.py run_receipt.py; do
+for f in tisv_common.py tdcs.py replay.py motc20.py cms_replay.py freeway_tisv_run.py run_receipt.py; do
   install -m 644 "$SRC_DIR/$f" "$APP_DIR/$f"
 done
 install -m 755 "$SRC_DIR/setup_cron.sh" "$APP_DIR/setup_cron.sh"

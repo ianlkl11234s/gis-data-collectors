@@ -62,6 +62,7 @@ def cfg() -> dict:
         "bucket": e.get("S3_BUCKET"),
         "region": e.get("S3_REGION", "ap-southeast-2"),
         "r2_prefix": e.get("R2_PREFIX", "freeway-gantry/v1/"),
+        "cms_r2_prefix": e.get("CMS_R2_PREFIX", "freeway-cms/v1/"),
         "m06a": e.get("TDCS_M06A_ENABLED", "1") not in ("0", "false", "no", ""),
         "m06a_xz": e.get("M06A_MEMBER_COMPRESSION", "xz") == "xz",
         "keep_days": int(e.get("TDCS_LOCAL_KEEP_DAYS", "0")),
