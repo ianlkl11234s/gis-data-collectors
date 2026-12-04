@@ -131,7 +131,7 @@ def test_run_sends_one_message_uploads_and_pings(monkeypatch, tmp_path):
     task = _setup(monkeypatch, tmp_path, problems=False)
     sent, pings, uploads = [], [], []
     monkeypatch.setattr(daily_report, "send_telegram",
-                        lambda text, parse_mode=None: sent.append(text) or True)
+                        lambda text, parse_mode=None, **kw: sent.append(text) or True)
     monkeypatch.setattr(task, "_upload_full_report", lambda: uploads.append(1) or "_daily_report/x.md")
     monkeypatch.setattr(daily_report.config, "HC_DAILY_REPORT_PING_URL", "https://hc.example/ping")
     import requests
@@ -147,10 +147,10 @@ def test_run_ping_skipped_when_unset_or_send_fails(monkeypatch, tmp_path):
     monkeypatch.setattr(requests, "get", lambda url, timeout: pings.append(url))
     monkeypatch.setattr(task, "_upload_full_report", lambda: None)
     monkeypatch.setattr(daily_report.config, "HC_DAILY_REPORT_PING_URL", "")
-    monkeypatch.setattr(daily_report, "send_telegram", lambda text, parse_mode=None: True)
+    monkeypatch.setattr(daily_report, "send_telegram", lambda text, parse_mode=None, **kw: True)
     task.run()
     monkeypatch.setattr(daily_report.config, "HC_DAILY_REPORT_PING_URL", "https://hc.example/ping")
-    monkeypatch.setattr(daily_report, "send_telegram", lambda text, parse_mode=None: False)
+    monkeypatch.setattr(daily_report, "send_telegram", lambda text, parse_mode=None, **kw: False)
     task.run()
     assert pings == []
 
@@ -159,7 +159,7 @@ def test_run_ping_failure_does_not_raise(monkeypatch, tmp_path):
     task = _setup(monkeypatch, tmp_path, problems=False)
     monkeypatch.setattr(task, "_upload_full_report", lambda: None)
     monkeypatch.setattr(daily_report.config, "HC_DAILY_REPORT_PING_URL", "https://hc.example/ping")
-    monkeypatch.setattr(daily_report, "send_telegram", lambda text, parse_mode=None: True)
+    monkeypatch.setattr(daily_report, "send_telegram", lambda text, parse_mode=None, **kw: True)
     import requests
 
     def boom(url, timeout):

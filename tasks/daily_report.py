@@ -73,7 +73,7 @@ class DailyReportTask:
             message = (f"⚠️ Pulse 日報產生失敗{self._tag()}\n"
                        f"{type(e).__name__}: {str(e)[:300]}\n請看 collector log。")
 
-        ok = send_telegram(message, parse_mode=None)
+        ok = send_telegram(message, parse_mode=None, slack_channel='daily')
         print("✓ 每日日報已發送" if ok else "❌ 每日日報發送失敗")
         if ok:
             self._ping_healthcheck()

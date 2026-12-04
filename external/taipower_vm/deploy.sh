@@ -32,6 +32,7 @@ REPO_FILES=(
   utils/alerting.py
   utils/disk_guard.py
   utils/notify.py
+  utils/slack_notify.py
   utils/redact.py
   utils/auth.py
   utils/tdx_session.py
