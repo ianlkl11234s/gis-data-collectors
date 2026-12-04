@@ -11,6 +11,7 @@
 | TDCS 六表 M03A～M08A | `freeway_tisv_run.py tdcs` | 每日 06:11 | 本機 → 定稿後歸檔 S3 |
 | 車速回放資料包（M05A＋M03A） | 同上（tdcs 結尾自動接 replay） | 同上 | R2 `freeway-gantry/v1/` |
 | motc20 CMS 看板文字＋VD 逐車道抽樣 | `freeway_tisv_run.py motc20` | 每日 01:17（抓前一天） | 本機 → 歸檔 S3 |
+| 國道看板文字回放包（CMS） | `freeway_tisv_run.py cms [--day YYYY-MM-DD] [--init] [--dry-run]`；motc20 每日抓完後自動接著跑 | 不另開 cron（跟著 01:17 的 motc20） | R2 `freeway-cms/v1/` |
 | 歸檔 | `freeway_tisv_run.py archive` | 每日 03:41 | S3 |
 | motc20 回補 | `freeway_tisv_run.py motc20 --backfill-start 2026-06-02 --backfill-end 2026-12-01` | 手動、背景跑 | S3（每抓完一天立刻歸檔） |
 
@@ -50,7 +51,17 @@ archive：資料日 +5 天起、六表每一格都是更新版（定稿）→ �
 - **network 不搬進收集器**：`network.py` 要 OSM pbf＋subprocess 建圖，VM 約 1 GB RAM 不適合。路網檔（`network/pairs.*.geojson`、`gantries.*.geojson`、`network/network.json`）仍由 analytics 產生發布到 R2；收集器只讀：每輪讀 R2 的 `network/network.json` 寫進 index 的 `network` 欄（讀不到就沿用舊 index 的值）。
   告警（log `NETWORK_STALE`，收據仍 ok）：① 當日 `pairs` 有不在 R2 路網 pairs 檔的門架對；② 門架座標表（freeway.gov.tw，每輪 1 個請求）內容雜湊和 VM 上一份不同（第一次只記錄）。出現時到 analytics 重建路網並發布到 R2。
 - **index 合併（保守）**：先讀 R2 現有 `index.json`，本機只「補或更新」日子，不是只列 VM 有的日子。定稿不被初步蓋；兩邊都定稿時只有缺格嚴格較少才取代；讀 R2 index 失敗（非 NoSuchKey）一律不寫；R2 沒有 index 也拒絕，除非明確 `replay --init`。雜湊檔先 head、存在不重傳；順序 days → index 最後。
+- **每日塞車量**：index 每天多 `congested_km_h`（公里·小時）、`congested_pair_slots`、`congested_km_h_cross`、`congested_pair_slots_cross`、`congested_slots_no_length`（全部車種車速 < 40 km/h 的門架對×5 分鐘格 × 線形長度；前兩者不含 `kind=cross` 轉接路徑——線形與主線重疊、會重複計長度——cross 另列 `_cross`；定義見 analytics `frontend-contract.md`，公式與 analytics `build.congestion_summary` 相同）。只放 index、不進 meta（meta 檔名不含 meta 內容雜湊，R2 immutable）。線形長度讀 R2 `network/pairs.*.geojson`（與路網警告共用一次讀取）；本機建的日子直接算，R2 既有但缺欄位（舊 index）的日子從 R2 的 meta＋bin 回算，讀不到就保持原樣並警告，路網長度讀不到時 `congested_km_h` 為 null、下一輪補（不寫 0）。
 - 初步數字日轉更新版時換檔名（內容雜湊變），舊檔留在 R2（immutable，不刪）。
+
+### 國道看板文字回放包（`cms_replay.py`，R2 `freeway-cms/v1/`）
+- 契約 `pulse-freeway-cms-day-v1`／`index-v1`；解析與日檔產出逐字移植自 analytics `pipelines/transportation/freeway_cms_replay/build.py`，**同一天同一組輸入檔，日檔位元組與 analytics 版相同**（檔名 hash 一樣；測試 `tests/test_freeway_cms_vm.py` 以合成資料比對、本機另以 11-26～12-02 七天真實資料比對）。
+- 輸入：motc20 剛抓好的本機檔 `DATA/freeway_motc20/YYYY/MM/DD/CMS/`（不讀 S3 tar：tar 還含 VD，要整包拉回費錢又吃記憶體；本機檔在抓完到 03:41 歸檔刪檔之間都在，01:17 的 motc20 後立即產包剛好落在這段）。只產「motc20 該日 `complete`、manifest 已 complete、CMS 抽樣間隔＝10 分鐘、有 `CMS_0000`」的日子（144 格都已抓完或確定 404 缺檔；缺的格記 `slot_src=null`）；不符的日子略過並記 log。缺 `CMS_0000` 或 gz 壞掉＝這天 FAILED，不發布。
+- 輸出（日檔純 JSON、不壓縮、不加 Content-Encoding；`Cache-Control: public, max-age=31536000, immutable`）：`days/<YYYYMMDD>.<sha256 前 12 碼>.json` → 最後才寫 `index.json`（`max-age=300`）。index 合併：同日同檔且 entry 相同＝略過（全部略過就不重寫 index）；同日 hash 不同＝換新檔、更新 index（舊檔留在 R2 不刪）；日期由舊到新。
+- **R2 沒有 `index.json` 時拒絕自己初始化**（要先有種子；`cms --init` 才從空開始，首次種子前不要用）；讀 index 失敗（非 NoSuchKey）一律不寫。未設 `R2_*` 環境變數 → 印 `freeway_cms_replay: ok skipped（沒有 R2_* 環境變數，未發布）`，不報錯。R2 前綴可用 `CMS_R2_PREFIX` 覆蓋（預設 `freeway-cms/v1/`，**與門架的 `R2_PREFIX` 分開**）。
+- 鎖與收據：`cms` 子指令與 motc20 共用 `motc20` job lock（同時只跑一份、擋住 03:41 歸檔刪檔；代價是回補期間手動 `cms` 會印 busy）。motc20 每日工作結束後（回補模式不跑）在同一把鎖內自動跑，**自成一份收據 `freeway_cms_replay`**、log 行 `freeway_cms_replay: ok／FAILED`；失敗不影響 `freeway_motc20` 的收據與結束碼。
+- 記憶體（主機只有 ~920 MB）：XML 用 `iterparse` 邊讀邊丟；144 格不全載，每格只留 (Status, MessageStatus, 第一則有字訊息, 有字訊息數) 且訊息物件共用。開跑前讀 `/proc/meminfo`：`MemAvailable < 200 MB` → 本輪略過，印 `freeway_cms_replay: ok busy-skipped: 可用記憶體 … 本輪略過`（讀不到＝未知，照跑）。實測（macOS，12-02 一天，約 1,006 塊看板、143 格）：Python 物件峰值 **約 29 MB**（tracemalloc，七天各一次皆 28–29 MB）、程序 maxrss **約 89 MB**（`/usr/bin/time -l` maximum resident set size，含 tracemalloc 額外開銷與 Python 直譯器，未 import boto3/numpy；VM 上 boto3 import 另加數十 MB），遠低於 150 MB 目標。
+- 種子之後才有 VM 版：種子涵蓋的最後一天到 VM 首跑之間，若本機 CMS 檔已被歸檔刪除，VM 版產不出來（要靠補種子，或從 S3 tar 另行處理）。
 
 ### 一次性種子（VM 起始沒有歷史）
 1. 由主 agent／站主把 analytics 本機資料包（`output/freeway_gantry_replay/`，42 天）整個上傳到 R2 `freeway-gantry/v1/`（含 `index.json`、`days/`、`network/`）。這步不由收集器做。
@@ -59,7 +70,7 @@ archive：資料日 +5 天起、六表每一格都是更新版（定稿）→ �
 
 ## 環境變數（key 名稱；值由站主填入 `/opt/freeway-tisv/` 的環境檔，不進 repo）
 - S3：`S3_BUCKET`、`S3_REGION`、`S3_ACCESS_KEY`、`S3_SECRET_KEY`
-- R2（沒設就跳過發布，歸檔也不等發布）：`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_ENDPOINT_URL`、`R2_BUCKET`；可選 `R2_PREFIX`（預設 `freeway-gantry/v1/`）
+- R2（沒設就跳過發布，歸檔也不等發布）：`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_ENDPOINT_URL`、`R2_BUCKET`；可選 `R2_PREFIX`（預設 `freeway-gantry/v1/`）、`CMS_R2_PREFIX`（預設 `freeway-cms/v1/`）
 - 收據：`SUPABASE_DB_URL`（沒設只是不寫收據）
 - 目錄：`DATA_DIR`（預設 `/var/lib/freeway-tisv/data`）、`STATE_DIR`、`FREEWAY_ROOT`
 - 保留：`ARCHIVE_RETENTION_DAYS`（health_report 滯留檢查讀它，建議 10）、`TDCS_LOCAL_KEEP_DAYS`（預設 0＝歸檔核對後立刻刪）、`TDCS_M06A_LOCAL_KEEP_DAYS`（預設 0）
@@ -82,7 +93,7 @@ archive：資料日 +5 天起、六表每一格都是更新版（定稿）→ �
 
 ## 日誌與告警
 - `/var/log/freeway-tisv/{collect,archive}.log`；每輪固定一行 `tdcs: ok`／`tdcs: FAILED: …`、`replay: ok`／`FAILED`、`freeway_motc20: ok`／`FAILED`、`archive: ok`／`FAILED`。
-- 執行收據（`collector_status`）名稱：`freeway_tdcs`、`freeway_gantry_replay`、`freeway_motc20`、`freeway_tisv_archive`（回補不寫）；是否要先在登記表／cross_layer_map 登記由主 agent 接線。
+- 執行收據（`collector_status`）名稱：`freeway_tdcs`、`freeway_gantry_replay`、`freeway_cms_replay`、`freeway_motc20`、`freeway_tisv_archive`（回補不寫）；是否要先在登記表／cross_layer_map 登記由主 agent 接線。
 
 ## 已知限制
 - 官方 TDCS 打包（tar.gz）停在 10-05，資料夾被輪掉又沒打包的日子拿不到；程式照原邏輯（資料日 ≥30 天才試 tar）。

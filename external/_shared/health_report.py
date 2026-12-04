@@ -283,6 +283,16 @@ DEFAULT_TARGETS: list[dict] = [
         "max_success_age_min": 1440,
     },
     {
+        # 國道看板文字回放（FWY-5）：motc20 每日抓完後同一把鎖內接著跑
+        "name": "freeway_cms_replay",
+        "log_path": "/var/log/freeway-tisv/collect.log",
+        "data_dir": "/var/lib/freeway-tisv/data/freeway_motc20",
+        "run_pattern": r"\[(?:INFO|ERROR)\] freeway_cms_replay: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] freeway_cms_replay: ok",
+        "expected_interval_min": 1440,
+        "max_success_age_min": 1440,
+    },
+    {
         "name": "freeway_tisv_archive",
         "log_path": "/var/log/freeway-tisv/archive.log",
         "data_dir": "/var/lib/freeway-tisv/data/freeway_tdcs",

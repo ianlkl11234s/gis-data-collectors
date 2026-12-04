@@ -1387,7 +1387,7 @@ fire119:
 
 road_excavation:
   label: 道路挖掘施工（公路局＋北市／新北／臺中／屏東／高雄）
-  enabled: false  # 部署前 false（migration 585 套用、VM 部署並驗證首輪後改 true）
+  enabled: true  # 2026-12-03 部署到 HiCloud VM（mig 585／586 已套用）；12-04 一天驗收通過
   deployment: hicloud_vm
   expected_interval_min: 30
   supabase_tables:
@@ -1413,11 +1413,10 @@ cdc_dengue_cluster:
   critical: false
   notes: 擋境外 IP；每日 1 次；非流行季整天 0 筆屬預期（不可套 0 筆＝失敗），健康看 23 檔都 200 且 _all 與縣市聯集一致；S3 是唯一歷史正本（來源只給近兩週）
 
-# freeway_tisv_vm（2026-12-02 PR #258，尚未部署）：HiCloud VM 單檔 runner，只歸檔 S3＋車速資料包寫 R2，不寫 Supabase。
-# 部署後把 enabled 改 true（現在設 true 會讓日報天天報「昨日無歸檔」）。
+# freeway_tisv_vm（2026-12-02 PR #258，12-02 已部署 HiCloud VM 7f206b3；R2 發布待種子後開）：HiCloud VM 單檔 runner，只歸檔 S3＋車速資料包寫 R2，不寫 Supabase。
 freeway_tdcs:
   label: 高公局 TDCS 門架統計五表（M03A／M04A／M05A／M07A／M08A）
-  enabled: false  # 尚未部署；部署後改 true
+  enabled: true  # 2026-12-02 部署
   deployment: hicloud_vm
   expected_interval_min: 1440
   supabase_tables: []  # 不寫 DB：車速資料包在 R2 freeway-gantry/v1/
@@ -1428,7 +1427,7 @@ freeway_tdcs:
 
 freeway_tdcs_m06a:
   label: 高公局 TDCS M06A 旅次路徑（逐趟）
-  enabled: false  # 尚未部署；部署後改 true
+  enabled: true  # 2026-12-02 部署
   deployment: hicloud_vm
   expected_interval_min: 1440
   supabase_tables: []
@@ -1439,7 +1438,7 @@ freeway_tdcs_m06a:
 
 freeway_motc20:
   label: 高公局路況標準 2.0 CMS 看板文字＋VD 逐車道（抽樣）
-  enabled: false  # 尚未部署；部署後改 true
+  enabled: true  # 2026-12-02 部署
   deployment: hicloud_vm
   expected_interval_min: 1440
   supabase_tables: []
