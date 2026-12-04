@@ -869,6 +869,10 @@ MINI_TAIPEI_PUBLISH_ENABLED = os.getenv('MINI_TAIPEI_PUBLISH_ENABLED', 'true').l
 MINI_TAIPEI_PUBLISH_TIME = os.getenv('MINI_TAIPEI_PUBLISH_TIME', '07:00')  # 每日發布時間
 MINI_TAIPEI_S3_PREFIX = os.getenv('MINI_TAIPEI_S3_PREFIX', 'mini-taipei')  # S3 路徑前綴
 
+# 日本雪場現在雪況每日小 JSON（tasks/jp_ski_snow.py；R2＋S3 ski-snow/jp/v1/）。預設 off：部署與 R2 寫入須站主同意
+JP_SKI_SNOW = os.getenv('JP_SKI_SNOW', 'off').strip().lower()
+JP_SKI_SNOW_TIME = os.getenv('JP_SKI_SNOW_TIME', '06:00')  # 容器時間（Asia/Taipei）；06:00＝JST 07:00
+
 # ============================================================
 # 全域設定
 # ============================================================
