@@ -7,6 +7,7 @@ collector／排程任務呼叫的薄介面。WEBHOOK_URL／LINE Notify 路徑已
 
 import requests
 import config
+from utils.slack_notify import send_slack
 
 
 def _instance_tag() -> str:
@@ -16,8 +17,10 @@ def _instance_tag() -> str:
     return ""
 
 
-def send_telegram(message: str, parse_mode: str = 'Markdown') -> bool:
-    """發送 Telegram 訊息
+def send_telegram(message: str, parse_mode: str = 'Markdown', slack_channel: str = 'alert') -> bool:
+    """發送 Telegram 訊息，並雙發 Slack（有 SLACK_BOT_TOKEN 才發；失敗只 log，回傳值仍只反映 Telegram）
+
+    slack_channel: 'alert'（SLACK_CHANNEL_ALERT）或 'daily'（SLACK_CHANNEL_DAILY）
 
     Args:
         message: 訊息內容（支援 Markdown）
@@ -26,6 +29,15 @@ def send_telegram(message: str, parse_mode: str = 'Markdown') -> bool:
     Returns:
         True 代表發送成功；False 代表未設定或失敗（會 print 明顯錯誤）
     """
+    ok = _send_telegram_only(message, parse_mode)
+    try:
+        send_slack(message, parse_mode=parse_mode, channel_kind=slack_channel)
+    except Exception as e:  # send_slack 本身不 raise，這裡是最後保險
+        print(f"⚠️ Slack 例外: {type(e).__name__}")
+    return ok
+
+
+def _send_telegram_only(message: str, parse_mode) -> bool:
     if not config.TELEGRAM_BOT_TOKEN or not config.TELEGRAM_CHAT_ID:
         print("❌ Telegram 未設定：TELEGRAM_BOT_TOKEN 或 TELEGRAM_CHAT_ID 為空（env 沒掛好？）")
         return False

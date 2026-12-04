@@ -208,7 +208,7 @@ VM 的建置、cron 與 health report 部署細節見 [EXTERNAL_COLLECTORS.md](.
 
 ### 5.5 重新部署日報（災難復原）
 
-- 主容器需要的環境變數（只列名稱）：`DAILY_REPORT_ENABLED`、`DAILY_REPORT_TIME`、`DB_AUDIT_ENABLED`／`DB_AUDIT_TIME`（選填，預設開、週一 07:30）、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`、`SUPABASE_DB_URL`、`S3_BUCKET`、`S3_ACCESS_KEY`、`S3_SECRET_KEY`、`S3_REGION`。`DAILY_REPORT_TIME` 建議晚於 VM 與本機稽核推送的時間。
+- 主容器需要的環境變數（只列名稱）：`DAILY_REPORT_ENABLED`、`DAILY_REPORT_TIME`、`DB_AUDIT_ENABLED`／`DB_AUDIT_TIME`（選填，預設開、週一 07:30）、`TELEGRAM_BOT_TOKEN`、`TELEGRAM_CHAT_ID`、`SLACK_BOT_TOKEN`（選填，雙發 Slack；頻道 `SLACK_CHANNEL_ALERT`／`SLACK_CHANNEL_DAILY`，預設 pulse-紅燈／pulse-日報）、`SUPABASE_DB_URL`、`S3_BUCKET`、`S3_ACCESS_KEY`、`S3_SECRET_KEY`、`S3_REGION`。`DAILY_REPORT_TIME` 建議晚於 VM 與本機稽核推送的時間。
 - DB 端需要 gis-platform `migrations/306_health_snapshot_public.sql`（`149_realtime_health_snapshot.sql` 是舊版，不必再套）。
 - VM 整台重建：依序照 `external/ship_ais_vm/README.md`、`external/waste_positions_vm/README.md`、`external/_shared/README.md` 的部署章節。
 - 本機稽核：以 `scripts/com.gis.local_audit.plist` 範本建立 launchd 設定，金鑰放本機設定檔並 `chmod 600`。
