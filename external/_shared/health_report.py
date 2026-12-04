@@ -118,6 +118,26 @@ DEFAULT_TARGETS: list[dict] = [
         "status_file": "/var/lib/fire119/state/source_health.json",
         "status_stale_min": 15,
     },
+    {
+        # road_excavation（2026-12-02）：25 個抓取單位、cron 每 30 分鐘（不排 00:53／01:23／03:23），每輪恰好一行「本輪結束」
+        "name": "road_excavation",
+        "log_path": "/var/log/road-excavation/collect.log",
+        "data_dir": "/var/lib/road-excavation/data/road_excavation",
+        "outbound": [
+            {"label": "thb", "host": "dgs.thb.gov.tw", "path": "/"},
+            {"label": "tpe", "host": "tpnco.blob.core.windows.net", "path": "/"},
+            {"label": "ntpc", "host": "data.ntpc.gov.tw", "path": "/"},
+            {"label": "txg", "host": "newdatacenter.taichung.gov.tw", "path": "/"},
+            {"label": "pthg", "host": "e-road.pthg.gov.tw", "path": "/"},
+            {"label": "khh", "host": "openapi.kcg.gov.tw", "path": "/"},
+        ],
+        "run_pattern": r"\[INFO\] 本輪結束 |\[ERROR\] FAILED: ",
+        # db=ok（有寫入）或 db=none（沒有到期單位／只更新狀態）才算成功；fail 不算
+        "success_pattern": r"\[INFO\] 本輪結束 .* db=(?:ok|none) written=(\d+)",
+        "expected_interval_min": 30,
+        "status_file": "/var/lib/road-excavation/state/source_health.json",
+        "status_stale_min": 100,
+    },
     # tw_live_snapshots（2026-11-22）：同一支 collect_tw_snapshots.py、同一份 log，每輪恰好一行「<which>: features=」；
     # 失敗時印「<which>: FAILED: …」（2026-11-23 起，兩個來源各自一種，共用 log 不會互相算到）；
     # max_success_age_min：超過這麼久沒有成功行就紅燈（連 cron 沒跑、被 timeout 殺掉都抓得到）。
@@ -302,6 +322,9 @@ ARCHIVE_TARGETS: list[dict] = [
     # fire119：解析後的列（原始回應在 /var/lib/fire119/raw，不歸檔、3 天後刪，不在這裡檢查）
     {"app": "fire119", "root": "/var/lib/fire119/data", "collectors": ["fire119", "pbs_road_events"],
      "default_retention": 2},
+    # road-excavation：正規化快照＋去個資原始檔（ARCHIVE_RETENTION_DAYS=3）
+    {"app": "road-excavation", "root": "/var/lib/road-excavation/data", "collectors": ["road_excavation"],
+     "default_retention": 3},
     {"app": "tw-live-snapshots", "root": "/var/lib/tw-live-snapshots/data",
      "collectors": ["cdc_dengue_cluster", "motcmpb_nav_notices"], "default_retention": 7},
     {"app": "taipower", "root": "/var/lib/taipower/data",

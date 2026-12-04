@@ -1,0 +1,5 @@
+﻿caseid,casetype,licno,constname,digsite,district,village,road,street,boulevard,section,lane,alley,doorplate,digarea,casestartdate_yyymmddroc,caseenddate_yyymmddroc,workperiod,constructionunit,construction_man,construction_localcallservice,construction_tel_ext,construction_mobiletelephone,supervise,supervise_man,supervise_localcallservice,supervise_tel_ext,supervise_mobiletelephone,examunit,examdate_yyymmddroc,remark,twd97x,twd97y,statdesc
+1001,計畫,1001,新北市板橋地區污水下水道系統工程,土城區員福里中央路二段252號,土城區,,,,,,,,,總面積 6867 平方公尺,1111212,1161231,,馨澤工程有限公司,莊宜安,,,0982775087,新北市政府水利局污水下水道工程科,,,,0987270914,,,電話 02-12345678,294838.0771,2763949.2520,
+1002,民生,1002,吳O○-表燈新設,板橋區某街1號,板橋區,,,,,,,,,,1151101,1151120,,台灣電力股份有限公司,,,,,台灣電力股份有限公司板橋營業處,,,,,,,,296000.0,2762000.0,
+1003,計畫,1003,自來水管汰換,新莊區某街,新莊區,,,,,,,,,,1161201,1161231,,興永新工程有限公司,,,,,台灣自來水公司第十二區管理處,,,,,,,,296272.1879,2771659.7465,
+1004,計畫,1004,與即時檔同案,新莊區和平里福壽街,新莊區,,,,,,,,,,1151201,1151231,,興永新工程有限公司,,,,,台灣自來水公司第十二區管理處新莊服務所,,,,,,,,296272.1879,2771659.7465,
