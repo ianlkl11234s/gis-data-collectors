@@ -343,6 +343,9 @@ def test_motc20_daily_days_catches_up_gap_and_backfill_order():
     now = datetime(2026, 12, 5, 1, 0, tzinfo=TZ)
     assert M.daily_days(c, {"done": {"20261201": "complete"}, "archived": {}}, now) == ["20261202", "20261203", "20261204"]
     assert M.daily_days(c, {"done": {}, "archived": {}}, now) == ["20261204"]
+    # #262 4778576442：全是 incomplete 時仍保留 catch-up 錨點，12/2 不可被漏掉
+    assert M.daily_days(c, {"done": {"20261201": "incomplete"}, "archived": {}}, datetime(2026, 12, 4, 1, 0, tzinfo=TZ)) \
+        == ["20261201", "20261202", "20261203"]
     days = M.backfill_days("2026-06-02", "2026-12-01")
     assert days[0] == "20260602" and days[-1] == "20261201" and len(days) == 183
 
@@ -795,3 +798,61 @@ def test_run_excludes_cross_pairs_from_main_number(tmp_path, monkeypatch):
     d = json.loads(r2.objs[PFX + "index.json"])["days"][0]
     assert d["congested_km_h"] == 0 and d["congested_pair_slots"] == 0
     assert d["congested_pair_slots_cross"] == 20 and d["congested_km_h_cross"] == round(2.4 * 20 * 5 / 60, 2)
+
+
+# ---------- Codex review 巡檢 2026-12-03 ----------
+def test_truncated_download_is_not_promoted_and_retries(tmp_path):
+    """伺服器宣告 100 bytes 卻只給 3 bytes：不可升格成正式檔，要走重試／失敗流程（#258 4765089936）。"""
+    url = "http://x/f.bin"
+    routes = {url: Resp(b"abc", {"Content-Length": "100"})}
+    cl = client(tmp_path, routes)
+    dest = tmp_path / "out" / "f.bin"
+    with pytest.raises(T.TooManyErrors):
+        cl.get(url, dest=dest, compress="none")
+    assert not dest.exists() and not list(dest.parent.glob("*.part"))
+    ok = client(tmp_path, {url: Resp(b"abc", {"Content-Length": "3"})})
+    assert ok.get(url, dest=dest, compress="none")[0] == 200 and dest.read_bytes() == b"abc"
+    with pytest.raises(T.TooManyErrors):                       # 不落檔的小回應同樣檢查
+        client(tmp_path, {url: Resp(b"abc", {"Content-Length": "100"})}).get(url)
+
+
+def test_motc20_advertised_404_keeps_day_incomplete_and_retryable(tmp_path):
+    """目錄頁列了但下載 404：回 incomplete、不寫 complete、不歸檔，下次可重試補齊（#258 4765167115）。"""
+    c = make_cfg(tmp_path)
+    day = "20261201"
+    now = datetime(2026, 12, 2, 1, 17, tzinfo=TZ)
+    routes = {f"{T.MOTC20_URL}/CMS/{day}/": (FIX / "cms_index.html").read_bytes(),
+              f"{T.MOTC20_URL}/VD/{day}/": (FIX / "vd_index.html").read_bytes()}
+    names = {}
+    for folder, fx in (("CMS", "cms_index.html"), ("VD", "vd_index.html")):
+        names[folder] = list(T.parse_index((FIX / fx).read_text(encoding="utf-8")))
+        for n in names[folder]:
+            routes[f"{T.MOTC20_URL}/{folder}/{day}/{n}"] = b"xml:" + n.encode()
+    lost = f"{T.MOTC20_URL}/CMS/{day}/CMS_0000.xml.gz"
+    held = routes.pop(lost)
+    st = {"done": {}, "archived": {}}
+    s3 = FakeS3()
+    res = M.run_days(client(tmp_path, routes), c, [day], st, now, s3=s3, archive_each=True)
+    assert st["done"][day] == "incomplete" and res["incomplete"] == 1 and s3.puts == []
+    assert json.loads((M.ddir(c, day) / "manifest.json").read_text())["complete"] is False
+    assert M.archive_pass(s3, c, st, now)["archived"] == 0 and s3.puts == []          # 每日歸檔也不放行
+    assert day in M.daily_days(c, st, datetime(2026, 12, 3, 1, 0, tzinfo=TZ))          # 每日任務會再試
+    routes[lost] = held                                                                # 檔案回來了
+    res = M.run_days(client(tmp_path, routes), c, [day], st, now, s3=s3, archive_each=True)
+    assert st["done"][day] == "complete" and res["complete"] == 1 and s3.puts == [M.s3_key(day)]
+
+
+def test_run_recomputes_summary_when_missing_pair_length_arrives(tmp_path, monkeypatch):
+    """上次路網缺該門架對長度（congested_slots_no_length > 0），路網補上後要重算（#261 4766116343）。"""
+    monkeypatch.setenv("R2_BUCKET", "bk")
+    c = make_cfg(tmp_path)
+    _slow_day(c, "20261120", 30)
+    old = R.build_day(c, "20261120", lengths={"other-pair": (1.0, "same")})
+    assert old["entry"]["congested_km_h"] == 0 and old["entry"]["congested_slots_no_length"] == 20
+    r2 = _seed_r2(old, fc=_pairs_fc())
+    idx = json.loads(r2.objs[PFX + "index.json"])
+    idx["days"][0].update({k: v for k, v in old["entry"].items() if k.startswith("congested")})
+    r2.objs[PFX + "index.json"] = json.dumps(idx).encode()
+    R.run(c, r2, {"fetch": {}, "archived": {}, "replay_published": {}}, datetime(2026, 12, 12, tzinfo=TZ), days=[])
+    d = json.loads(r2.objs[PFX + "index.json"])["days"][0]
+    assert d["congested_km_h"] == round(2.4 * 20 * 5 / 60, 2) and d["congested_slots_no_length"] == 0

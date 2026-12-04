@@ -486,3 +486,17 @@ def test_backfill_does_not_run_cms(tmp_path, monkeypatch):
 
 def test_cfg_has_separate_cms_prefix(monkeypatch):
     assert T.cfg()["cms_r2_prefix"] == "freeway-cms/v1/" != T.cfg()["r2_prefix"]
+
+
+def test_motc20_command_retries_cms_for_earlier_local_day_not_in_todays_days(tmp_path, monkeypatch):
+    """#263 4782392033：先前 R2 失敗而留在本機的 complete 日子，下輪即使不在今天的 days 也要再發布。"""
+    c = _root_c(tmp_path, monkeypatch)
+    _local_day(c, "20261202")
+    T.save_json(c["state"] / "motc20_state.json", {"done": {"20261202": "complete"}, "archived": {}})
+    r2 = FakeR2({P + "index.json": _idx(_entry("2026-12-01", "a"))})
+    _r2_env(monkeypatch, r2)
+    monkeypatch.setattr(M, "daily_days", lambda c_, st, now: ["20261203"])
+    monkeypatch.setattr(M, "run_days", lambda *a, **k: {"failed": 0})
+    receipts = []
+    assert _main(monkeypatch, tmp_path, ["motc20"], receipts) == 0
+    assert [k for k, _ in r2.puts][-1] == P + "index.json" and len(r2.puts) == 2
