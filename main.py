@@ -355,6 +355,22 @@ def run_mini_taipei_publish_task():
         return None
 
 
+def run_jp_ski_snow_task():
+    """日本雪場現在雪況每日小 JSON（預設 off；JP_SKI_SNOW=on 才排程；不在 deploy 時立即執行）"""
+    from tasks import jp_ski_snow
+    if not jp_ski_snow.enabled():
+        print("\n⏸️  日本雪場雪況已停用 (JP_SKI_SNOW=off)")
+        return None
+    if not config.S3_BUCKET:
+        print("\n⚠️  S3_BUCKET 未設定，日本雪場雪況停用")
+        return None
+    sched = get_scheduler()
+    schedule.every().day.at(config.JP_SKI_SNOW_TIME).do(
+        sched.submit, _as_task("jp_ski_snow", jp_ski_snow.run_scheduled, timeout=300))
+    print(f"\n✓ 日本雪場雪況已設定 (每日 {config.JP_SKI_SNOW_TIME} 容器時間)")
+    return True
+
+
 def run_backup_task():
     """設定 Supabase → S3 備份任務排程（每日 03:30 容器時間＝台北，Dockerfile TZ=Asia/Taipei；archive.py 之後執行）"""
     if not config.BACKUP_ENABLED:
@@ -579,6 +595,9 @@ def main():
 
     # 設定 Mini Taipei 發布任務
     run_mini_taipei_publish_task()
+
+    # 日本雪場現在雪況每日小 JSON（預設關）
+    run_jp_ski_snow_task()
 
     # 設定 Supabase → S3 備份任務
     run_backup_task()

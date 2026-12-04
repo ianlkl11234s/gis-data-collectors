@@ -125,3 +125,7 @@ B = https://www.jma.go.jp/bosai。各產品實際有內容的 zoom、member 意�
 - 單元測試：解碼（含表外顏色）、spool→tar→manifest、日結判斷、累加器跨重啟。
 - 本機實打：radar 抓 ≥1 小時（12 幀）、其他各產品 ≥1 幀，回報每幀請求數、raw bytes、npz bytes、耗時、峰值記憶體；用這些數字推估每日／每年 T1–T3 容量與 S3 月費。
 - 一次真實 S3 上傳到 `weather-raw/_smoke/…`（DEEP_ARCHIVE）並驗證後刪除。
+
+## 雪場現在雪況（jp_ski_snow_v1，tasks/jp_ski_snow.py）
+
+每日一次（`JP_SKI_SNOW_TIME`，預設容器時間 06:00＝JST 07:00；`JP_SKI_SNOW` 預設 `off`）讀 T2 `weather-grid/jma/snow_depth/{YYYYMMDD}/{HH}.npz`（目標＝當下 JST 整點，找不到最多往前 3 小時，實際時間寫進 `grid_valid_time_jst`）＋氣象廳 `snc00_rct.csv`，對 `config/jp_ski_resorts.json`（`scripts/export_jp_ski_resorts.py` 產生，記來源 sha256）的每處雪場取 z6 畫布像素級距與 30 km 內最近有值測站，輸出 `ski-snow/jp/v1/latest.json`（短快取）與 `daily/YYYYMMDD.json`（immutable）到 R2，S3 同 key 留正本。季外（`JAPAN_JMA_RASTER_SEASON`）寫 `status: "off_season"`。不新增 DB 表。
