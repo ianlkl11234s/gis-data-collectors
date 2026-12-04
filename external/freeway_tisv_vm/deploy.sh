@@ -9,7 +9,7 @@ STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 APP="$STAGE/freeway_tisv"
 mkdir -p "$APP"
-for f in tisv_common.py tdcs.py replay.py motc20.py freeway_tisv_run.py setup_vm.sh setup_cron.sh crontab.example README.md; do
+for f in tisv_common.py tdcs.py replay.py motc20.py cms_replay.py freeway_tisv_run.py setup_vm.sh setup_cron.sh crontab.example README.md; do
   cp "$HERE/$f" "$APP/$f"
 done
 cp "$REPO_ROOT/external/vm_common/run_receipt.py" "$APP/run_receipt.py"
