@@ -172,6 +172,8 @@ def daily_days(c: dict, st: dict, now: datetime) -> list:
     """昨天；上次完成之後漏掉的日子一併補（最多 MOTC20_CATCHUP_DAYS 天，舊到新）。"""
     yesterday = now - timedelta(days=1)
     known = sorted({d for d, r in st["done"].items() if r != "incomplete"} | set(st["archived"]))
+    if not known:   # 全是 incomplete：仍以最後嘗試過的日子當 catch-up 錨點，之後沒排到的日子才不會被漏掉
+        known = sorted(st["done"])
     start = T.parse_day(known[-1]) + timedelta(days=1) if known else yesterday
     start = max(start, yesterday - timedelta(days=c["motc20_catchup_days"] - 1))
     out, d = [], start

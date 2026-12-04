@@ -343,6 +343,9 @@ def test_motc20_daily_days_catches_up_gap_and_backfill_order():
     now = datetime(2026, 12, 5, 1, 0, tzinfo=TZ)
     assert M.daily_days(c, {"done": {"20261201": "complete"}, "archived": {}}, now) == ["20261202", "20261203", "20261204"]
     assert M.daily_days(c, {"done": {}, "archived": {}}, now) == ["20261204"]
+    # #262 4778576442：全是 incomplete 時仍保留 catch-up 錨點，12/2 不可被漏掉
+    assert M.daily_days(c, {"done": {"20261201": "incomplete"}, "archived": {}}, datetime(2026, 12, 4, 1, 0, tzinfo=TZ)) \
+        == ["20261201", "20261202", "20261203"]
     days = M.backfill_days("2026-06-02", "2026-12-01")
     assert days[0] == "20260602" and days[-1] == "20261201" and len(days) == 183
 

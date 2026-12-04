@@ -180,7 +180,9 @@ def cmd_motc20(c, a) -> int:
                 have = set()
                 _finish("freeway_cms_replay", False, f"{type(e).__name__}: {e}")
             else:
-                _cms(c, st, now, [d for d in days if d in have])
+                # 不只今天排到的 days：本機還在的 complete 日子都要試（R2/記憶體當下失敗的日子下輪才補得到；
+                # 同日同檔 index 會略過，重跑無副作用）
+                _cms(c, st, now, sorted(have))
         return rc
 
 
