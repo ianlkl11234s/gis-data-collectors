@@ -16,6 +16,13 @@ class _Resp:
         return self._body
 
 
+@pytest.fixture(autouse=True)
+def sleeps(monkeypatch):
+    out = []
+    monkeypatch.setattr(slack_notify.time, "sleep", lambda s: out.append(s))
+    return out
+
+
 @pytest.fixture
 def calls(monkeypatch):
     out = []
@@ -122,3 +129,49 @@ def test_long_message_sent_in_parts(calls, monkeypatch):
     slack_notify.send_slack("\n\n".join("y" * 1500 for _ in range(5)))
     s = _slack(calls)
     assert len(s) >= 2 and s[0][1]["json"]["text"].startswith("（1/")
+
+
+def test_slack_transient_failure_retries_then_succeeds(monkeypatch, sleeps):
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "t")
+    seq = [_Resp(503), requests_timeout(), _Resp()]
+
+    def post(*a, **k):
+        r = seq.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r
+
+    monkeypatch.setattr(slack_notify.requests, "post", post)
+    assert slack_notify.send_slack("m") is True
+    assert seq == [] and sleeps == [1.0, 2.0]
+
+
+def test_slack_retry_is_bounded(monkeypatch, sleeps):
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "t")
+    n = []
+    monkeypatch.setattr(slack_notify.requests, "post", lambda *a, **k: n.append(1) or _Resp(500))
+    assert slack_notify.send_slack("m") is False
+    assert len(n) == 3 and len(sleeps) == 2
+
+
+def test_slack_429_honours_capped_retry_after(monkeypatch, sleeps):
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "t")
+    r = _Resp(429)
+    r.headers = {"Retry-After": "999"}
+    seq = [r, _Resp()]
+    monkeypatch.setattr(slack_notify.requests, "post", lambda *a, **k: seq.pop(0))
+    assert slack_notify.send_slack("m") is True
+    assert sleeps == [slack_notify._RETRY_AFTER_CAP]
+
+
+def test_slack_permanent_error_not_retried(monkeypatch, sleeps):
+    monkeypatch.setenv("SLACK_BOT_TOKEN", "t")
+    n = []
+    monkeypatch.setattr(slack_notify.requests, "post",
+                        lambda *a, **k: n.append(1) or _Resp(200, {"ok": False, "error": "invalid_auth"}))
+    assert slack_notify.send_slack("m") is False
+    assert len(n) == 1 and sleeps == []
+
+
+def requests_timeout():
+    return slack_notify.requests.exceptions.Timeout("t")
