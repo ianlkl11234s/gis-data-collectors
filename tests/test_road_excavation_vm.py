@@ -612,3 +612,89 @@ def test_cross_layer_map_and_noncollector_registration():
     assert e["deployment"] == "hicloud_vm" and e["expected_interval_min"] == 30
     assert e["supabase_tables"] == ["live.road_excavation_spans", "live.road_excavation_source_status"]
     assert e["s3_prefixes"][0]["prefix"] == "road_excavation/archives/"
+
+
+# ── Codex review 巡檢 2026-12-05 ──────────────────────────────────────
+def test_dry_run_without_state_dir_does_not_touch_production_state(tmp_path, monkeypatch):
+    prod = tmp_path / "prod_state"
+    monkeypatch.setenv("STATE_DIR", str(prod))
+    out = tmp_path / "out"
+    rc = C.run_round(args(only="tpe", out=out, data_dir=tmp_path / "data"), now=NOW,
+                     downloader=make_downloader(), sleep=lambda s: None, meminfo=lambda: 2048)
+    assert rc == 0
+    assert not prod.exists()  # 正式狀態目錄一個檔都沒被建立或改寫
+    assert (out / "state" / "units.json").exists()
+
+
+def test_diff_taipei_gone_after_permit_end_uses_last_observation():
+    row = open_row(7, "x", end="2026-11-28", first=datetime(2026, 12, 1, 10, 0, tzinfo=RE.TZ))
+    prev_ok = NOW - timedelta(minutes=30)
+    _, closes, _ = S.diff_unit([row], [], NOW, prev_ok, TODAY, "tpe")
+    assert closes[0]["last_seen"] == S._iso(prev_ok)
+    _, closes, _ = S.diff_unit([row], [], NOW, prev_ok, TODAY, "txg")  # 其他單位維持回推到訖日（再被 first_seen 夾住）
+    assert closes[0]["last_seen"] == S._iso(row["first_seen_at"])
+
+
+def test_memory_skip_refreshes_health_warnings(tmp_path):
+    st = tmp_path / "state"
+    C.run_round(args(only=ONLY, state_dir=st, out=tmp_path / "o", data_dir=tmp_path / "d"), now=NOW,
+                downloader=make_downloader(), sleep=lambda s: None, meminfo=lambda: 120)
+    h = json.loads((st / "source_health.json").read_text())
+    assert any("記憶體不足跳過" in w for w in h["warnings"])
+
+
+def _head_state(tmp_path, last_ok):
+    st = tmp_path / "state"
+    st.mkdir()
+    lm = "Sun, 29 Nov 2026 11:01:56 GMT"
+    (st / "units.json").write_text(json.dumps({"thb:新竹市": {"last_modified": lm, "last_ok_at": last_ok, "last_rows": 4}}))
+    return st, lm
+
+
+def test_head_shortcut_skipped_when_taipei_date_changed(tmp_path, monkeypatch):
+    st, lm = _head_state(tmp_path, (NOW - timedelta(days=1)).isoformat(timespec="seconds"))
+    monkeypatch.setattr(C, "head_last_modified", lambda *a, **k: lm)
+    dl = make_downloader()
+    C.run_round(args(only="thb:新竹市", state_dir=st, out=tmp_path / "o", data_dir=tmp_path / "d"), now=NOW,
+                session=object(), downloader=dl, sleep=lambda s: None, meminfo=lambda: 2048)
+    assert dl.calls  # 跨日：檔案沒變也要重抓重算（upcoming／過期依今日）
+
+
+def test_head_shortcut_still_used_same_day(tmp_path, monkeypatch):
+    st, lm = _head_state(tmp_path, (NOW - timedelta(minutes=30)).isoformat(timespec="seconds"))
+    monkeypatch.setattr(C, "head_last_modified", lambda *a, **k: lm)
+    dl = make_downloader()
+    C.run_round(args(only="thb:新竹市", state_dir=st, out=tmp_path / "o", data_dir=tmp_path / "d"), now=NOW,
+                session=object(), downloader=dl, sleep=lambda s: None, meminfo=lambda: 2048)
+    assert dl.calls == []
+
+
+def test_stale_close_invalidates_cached_last_modified(tmp_path, fake_bulk):
+    st = tmp_path / "s"
+    st.mkdir()
+    (st / "units.json").write_text(json.dumps({"txg": {"last_modified": "Sun, 29 Nov 2026 11:01:56 GMT"}}))
+    conn = FakeConn(last_ok=[("txg", NOW - timedelta(days=8))])
+    dl = make_downloader(missing={RE.UNITS["txg"]["urls"][0]})
+    C.run_round(args(dry_run=False, only="txg", state_dir=st, data_dir=tmp_path / "d"), now=NOW,
+                connect=lambda: conn, downloader=dl, sleep=lambda s: None, meminfo=lambda: 2048)
+    u = json.loads((st / "units.json").read_text())["txg"]
+    assert u["stale_closed"] is True and "last_modified" not in u
+
+
+@pytest.mark.parametrize("row,expected_rc", [((True, True), 0), ((True, False), 1), ((False, False), 1)])
+def test_dry_check_fails_when_tables_missing(monkeypatch, row, expected_rc):
+    for k in ("SUPABASE_DB_URL", "S3_ACCESS_KEY", "S3_SECRET_KEY", "S3_BUCKET"):
+        monkeypatch.setenv(k, "x")
+
+    class Cur:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def execute(self, sql): pass
+        def fetchone(self): return row
+
+    class Conn:
+        def cursor(self): return Cur()
+        def close(self): pass
+
+    monkeypatch.setattr(C, "connect_db", lambda: Conn())
+    assert C.dry_check() == expected_rc

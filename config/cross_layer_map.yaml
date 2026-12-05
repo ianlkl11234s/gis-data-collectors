@@ -1394,7 +1394,7 @@ road_excavation:
     - live.road_excavation_spans
     - live.road_excavation_source_status
   s3_prefixes:
-    - {prefix: road_excavation/archives/, expected_daily: true, archive_lag_days: 3}  # archive_road_excavation.py 只歸檔 today-3 以前（ARCHIVE_RETENTION_DAYS=3）
+    - {prefix: road_excavation/archives/, expected_daily: false, archive_lag_days: 3}  # 只在內容有變時才產生快照與歸檔目錄，全單位連日不變即無新歸檔，不能當每日產物監控；歸檔只含 today-3 以前（ARCHIVE_RETENTION_DAYS=3）
   critical: false
   notes: >-
     VM 專用（external/road_excavation_vm/），解析邏輯 utils/road_excavation.py，列在 sync_cross_layer_map.NON_COLLECTOR_TASKS。

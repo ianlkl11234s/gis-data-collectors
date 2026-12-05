@@ -52,7 +52,7 @@ def end_of_day(d: date | str) -> datetime:
 
 
 def diff_unit(open_rows: Iterable[dict], spans: list[dict], now: datetime, prev_ok: datetime | None,
-              today: str) -> tuple[list[dict], list[dict], dict]:
+              today: str, unit: str | None = None) -> tuple[list[dict], list[dict], dict]:
     """回 (inserts, closes, stats)。
 
     open_rows：DB 目前開著的列 [{span_id, segment_id, content_hash, approved_end, first_seen_at}]。
@@ -80,7 +80,8 @@ def diff_unit(open_rows: Iterable[dict], spans: list[dict], now: datetime, prev_
             continue
         end = old.get("approved_end")
         end_dt = end_of_day(end) if end else None
-        if end and str(end) < today:
+        # 北市例外：訖日已過但來源仍列「今日施工」（past_end=Y）屬實際施工，消失時用上次成功觀察時間，不回推到訖日
+        if end and str(end) < today and unit != "tpe":
             last = end_dt
             st["expired_close"] += 1
         else:
@@ -118,7 +119,7 @@ def write_unit(conn, unit: str, spans: list[dict], now: datetime, today: str, pr
     with conn.cursor() as cur:
         cur.execute("SET LOCAL statement_timeout = '30s'")
         open_rows = fetch_open_rows(cur, unit)
-        inserts, closes, st = diff_unit(open_rows, spans, now, prev_ok, today)
+        inserts, closes, st = diff_unit(open_rows, spans, now, prev_ok, today, unit)
         if closes:
             execute_json(cur, CLOSE_SQL, closes, page_size=500)
         if inserts:
