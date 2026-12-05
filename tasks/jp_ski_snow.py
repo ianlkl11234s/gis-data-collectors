@@ -306,8 +306,14 @@ def run(now: Optional[datetime] = None, *, s3=None, r2=None, dry_out: Optional[P
     doc = load_resorts()
     season = in_season_jst(now)
     stations, obs, nocoord, back = {}, None, [], 0
+    station_error = None
     if season:
-        stations, obs, nocoord = fetch_stations()
+        try:
+            stations, obs, nocoord = fetch_stations()
+        except Exception as e:  # noqa: BLE001 測站來源失敗不擋網格：保留失敗資訊，網格也沒有才中止
+            station_error = f"{type(e).__name__}: {str(e)[:120]}"
+            stations, obs, nocoord = {}, None, []
+            print(f"[jp_ski_snow] 測站來源失敗，改只用網格：{station_error}")
         if grid is None and s3 is not None:
             grid, grid_time, back = load_grid_t2(s3, now)
         if grid is None and not stations:
@@ -318,6 +324,8 @@ def run(now: Optional[datetime] = None, *, s3=None, r2=None, dry_out: Optional[P
                "resorts": len(out["resorts"]), "grid_fallback_hours": back, "stations_no_coord": len(nocoord),
                "levels": sum(1 for r in out["resorts"].values() if r["lv"] is not None),
                "with_station": sum(1 for r in out["resorts"].values() if r["st"] is not None)}
+    if station_error:
+        summary["station_error"] = station_error
     if dry_out is not None:
         Path(dry_out).write_bytes(body)
         summary["dry_out"] = str(dry_out)
@@ -328,13 +336,21 @@ def run(now: Optional[datetime] = None, *, s3=None, r2=None, dry_out: Optional[P
         r2 = get_r2_storage()
     if r2 is None:
         raise RuntimeError("R2 未設定，不發布")
-    if r2.head(KEY_DAILY.format(ymd=ymd)) is None:   # immutable：已存在不覆寫
-        r2.put_json(KEY_DAILY.format(ymd=ymd), out, DAILY_CACHE)
+    daily_key = KEY_DAILY.format(ymd=ymd)
+    daily_doc = r2.get_json(daily_key)              # immutable：R2 已有當日檔就沿用原內容，不覆寫
+    if daily_doc is None:
+        r2.put_json(daily_key, out, DAILY_CACHE)
+        daily_body = body
+    else:
+        daily_body = _dump(daily_doc)
     r2.put_json(KEY_LATEST, out, LATEST_CACHE)
     if s3 is not None:
-        for key in (KEY_DAILY.format(ymd=ymd), KEY_LATEST):
-            s3.s3.put_object(Bucket=s3.bucket, Key=key, Body=body, ContentType="application/json; charset=utf-8",
+        def _put(key, data):
+            s3.s3.put_object(Bucket=s3.bucket, Key=key, Body=data, ContentType="application/json; charset=utf-8",
                              StorageClass="STANDARD")
+        if s3.head(daily_key) is None:              # S3 正本的當日檔同樣 immutable；缺才補，補的是原始當日內容
+            _put(daily_key, daily_body)
+        _put(KEY_LATEST, body)
     print(f"[jp_ski_snow] {summary}")
     return summary
 
