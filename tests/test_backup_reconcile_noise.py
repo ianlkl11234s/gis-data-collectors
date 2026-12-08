@@ -106,3 +106,21 @@ def test_orphan_lookup_failure_falls_back_to_warn():
     task = _reconcile_task(fail=True)
     counts = task.run_reconcile()
     assert counts["warn"] == 2
+
+
+def test_archive_expected_lag_reads_cross_layer_map(monkeypatch):
+    """archive_lag_days／expected_daily 以 cross_layer_map 為單一來源（VM 收集器不在 registry）。"""
+    task = _task()
+    assert task._archive_expected_lag("road_excavation") == (4, None)
+    assert task._archive_expected_lag("freeway_tdcs") == (8, None)
+    assert task._archive_expected_lag("freeway_tdcs_m06a") == (8, None)
+    # 事件型、無新警報不存檔（registry 內，走 _ARCHIVE_IDLE_EVENT_DRIVEN；本機啟用才會走到）
+    from tasks import backup_supabase
+    monkeypatch.setattr(backup_supabase.config, "METOFFICE_WARNINGS_ENABLED", True, raising=False)
+    assert task._archive_expected_lag("metoffice_warnings") == (None, "事件型，閒置不歸檔")
+    # registry 內的 expected_daily:false 不整批略過（earthquake 等仍檢查）
+    # 未登記 → 預設
+    assert task._archive_expected_lag("no_such_collector_xyz") == (2, None)
+    # 明列表最優先
+    assert task._archive_expected_lag("ship_ais") == (8, None)
+    assert task._archive_expected_lag("flight_fr24") == (None, "停用")

@@ -947,6 +947,8 @@ class BackupSupabaseTask:
         'global_climate_jma_typhoon',
         'global_climate_ncdr_typhoon_routes',
         'global_climate_cwa_typhoon',
+        # 沒有新警報那輪不帶 data、不存檔（collectors/metoffice_warnings.py heartbeat_without_writer）
+        'metoffice_warnings',
     })
 
     def _check_archive_freshness(self) -> int:
@@ -1044,6 +1046,9 @@ class BackupSupabaseTask:
         2026-11-08：03:00 歸檔後把已搬到 HiCloud VM（*_ENABLED=false）、已停用（ship_tdx、vd）、
         季節性停收（env_jp_wbgt）的 collector 列成 🔴 silent fail，屬誤報。規則：
         1. _ARCHIVE_LAG_BY_COLLECTOR 明列者照表（VM 自行歸檔的 ship_ais 等仍檢查）。
+        1b. cross_layer_map 的 `<collector>/archives/` 登記：archive_lag_days=N → 預期落後 N+1；
+            registry 查不到的 VM 收集器若 expected_daily=false → 不檢查。registry 內的收集器
+            仍先過本機未啟用／事件型等規則，archive_lag_days 只用來放寬（取最大值）。
         2. registry 有登記、但本機 *_ENABLED=false → 不檢查（不是這台在收）。
         3. 本機啟用但季節外（env_jp_wbgt）→ 不檢查。
         4. 事件型、閒置時不存檔（_ARCHIVE_IDLE_EVENT_DRIVEN，颱風）→ 不檢查。
@@ -1059,7 +1064,17 @@ class BackupSupabaseTask:
             entry = get_entry_by_name(collector)
         except Exception:
             entry = None
+
+        clm = self._cross_layer_archive_policy(collector) or {}
+        clm_lag = clm.get("archive_lag_days")
+        clm_lag = clm_lag + 1 if isinstance(clm_lag, int) else None  # 與預設 2（昨天 + 1 天 grace）同一邏輯
+
         if entry is None:
+            # registry 查不到（VM 專屬收集器）：以 cross_layer_map 為準
+            if clm.get("expected_daily") is False:
+                return None, "非每日歸檔（cross_layer_map）"
+            if clm_lag is not None:
+                return clm_lag, None
             return self._ARCHIVE_LAG_DEFAULT_DAYS, None
 
         prefix = entry.config_prefix
@@ -1079,7 +1094,34 @@ class BackupSupabaseTask:
 
         interval_min = int(getattr(config, f"{prefix}_INTERVAL", 0) or 0)
         interval_days = -(-interval_min // 1440)  # ceil
-        return max(self._ARCHIVE_LAG_DEFAULT_DAYS, interval_days + 1), None
+        return max(self._ARCHIVE_LAG_DEFAULT_DAYS, interval_days + 1, clm_lag or 0), None
+
+    _CLM_ARCHIVE_POLICY_CACHE: dict[str, dict] | None = None
+
+    @classmethod
+    def _cross_layer_archive_policy(cls, collector: str) -> dict | None:
+        """從 config/cross_layer_map.yaml 的 s3_prefixes 找 `<collector>/archives/` 的登記。
+
+        單一來源：巡檢 patrol_s3.py 也讀這份。找不到或讀檔失敗回 None
+        （退回原本行為，不讓 reconcile 掛掉）。
+        """
+        if cls._CLM_ARCHIVE_POLICY_CACHE is None:
+            policy: dict[str, dict] = {}
+            try:
+                from tasks import monitoring
+                for entry in (monitoring.load_cross_layer_map() or {}).values():
+                    if not isinstance(entry, dict):
+                        continue
+                    for p in entry.get("s3_prefixes") or []:
+                        if not isinstance(p, dict):
+                            continue
+                        prefix = str(p.get("prefix") or "")
+                        if prefix.endswith("/archives/") and prefix.count("/") == 2:
+                            policy.setdefault(prefix.split("/", 1)[0], p)
+            except Exception as exc:
+                print(f"   ⚠️  讀 cross_layer_map 失敗，archive freshness 退回預設規則: {exc}")
+            cls._CLM_ARCHIVE_POLICY_CACHE = policy
+        return cls._CLM_ARCHIVE_POLICY_CACHE.get(collector)
 
     # S3 bucket 頂層不是收集器歸檔的前綴（不做 archive freshness 檢查）。
     # 2026-11-12 起補上後 9 個：之前每天各報一則「archives/ 目錄為空」missing_s3。
