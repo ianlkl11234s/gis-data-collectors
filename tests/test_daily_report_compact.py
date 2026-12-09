@@ -422,3 +422,26 @@ def test_no_quarantine_line_when_empty(monkeypatch, tmp_path):
     (tmp_path / "buffer" / "quarantine").mkdir(parents=True)
     report = task._build_compact_report(now=NOW)
     assert "補寫隔離" not in report and "✅ 一切正常" in report
+
+
+def test_known_issue_collector_listed_separately(monkeypatch, tmp_path):
+    """cross_layer_map 標 known_issue 的收集器：另列「已知、不用處理」，不算進要處理的件數。"""
+    task = _setup(monkeypatch, tmp_path, problems=False)
+    alerting.set_sender(lambda _t: True)
+    monkeypatch.setattr(monitoring, "load_cross_layer_map", lambda: {
+        "air_quality_microsensors": {"enabled": True, "known_issue": "上游自 09-01 停更"},
+        "youbike": {"enabled": True}})
+    stale = lambda name: {"name": name, "stale": True, "basis": "write",
+                          "last_at": NOW - timedelta(hours=3), "threshold_min": 45}
+    alerting.update_staleness([stale("air_quality_microsensors")], now=NOW - timedelta(minutes=5))
+    report = task._build_compact_report(now=NOW)
+    assert "整體：✅ 一切正常" in report, report
+    assert "現在還壞的" not in report, report
+    assert "🗂 已知、不用處理（1）" in report and "上游自 09-01 停更" in report, report
+
+    # 沒標 known_issue 的照舊算要處理，已知的不灌進件數
+    alerting.update_staleness([stale("air_quality_microsensors"), stale("youbike")],
+                              now=NOW - timedelta(minutes=4))
+    report = task._build_compact_report(now=NOW)
+    assert "整體：🔴 有 1 件要處理" in report, report
+    assert "🗂 已知、不用處理（1）" in report, report

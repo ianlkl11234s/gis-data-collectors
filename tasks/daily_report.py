@@ -1265,8 +1265,19 @@ class DailyReportTask:
         header = f"☀️ Pulse 日報 {now:%m/%d}（週{weekday}）{self._tag()}"
 
         broken: list[str] = []
+        known: list[str] = []  # cross_layer_map 標 known_issue：列出但不算要處理
         red = False
+        try:
+            known_issues = {n: str(c["known_issue"]) for n, c in monitoring.load_cross_layer_map().items()
+                            if isinstance(c, dict) and c.get("known_issue")}
+        except Exception as e:
+            print(f"⚠️ 日報讀 known_issue 失敗: {e}")
+            known_issues = {}
         for a in snap["active"]:
+            if a["key"].startswith(("collector:", "stale:")) and a["name"] in known_issues:
+                known.append(f"{alerting.display_name(a['name'])}：{_clip(known_issues[a['name']], 60)}"
+                             f"（{a['duration']}）")
+                continue
             red = red or a["level"] == alerting.RED
             dot = "🔴" if a["level"] == alerting.RED else "🟡"
             if a["key"].startswith("collector:"):
@@ -1354,6 +1365,8 @@ class DailyReportTask:
             lines += [f"• {b}" for b in broken[:8]]
             if len(broken) > 8:
                 lines.append(f"• …另 {len(broken) - 8} 件")
+        if known:
+            lines += ["", f"🗂 已知、不用處理（{len(known)}）"] + [f"• {k}" for k in known[:5]]
         if resolved:
             lines += ["", f"🟠 昨天壞過、已恢復（{len(resolved)}）"] + resolved[:5]
         if stale:
@@ -1362,7 +1375,7 @@ class DailyReportTask:
                       for i, (label, code, age, iv) in enumerate(stale[:5], 1)]
             if len(stale) > 5:
                 lines.append(f"…另 {len(stale) - 5} 張")
-        problem = bool(broken or resolved or stale)
+        problem = bool(broken or known or resolved or stale)
         if problem:
             lines.append("")
         lines.append(self._routine_line(snap, now))
