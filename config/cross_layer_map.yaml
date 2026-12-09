@@ -528,6 +528,7 @@ air_quality_microsensors:
   label: 空品微型感測器
   enabled: true
   deployment: pulse_host
+  known_issue: 上游 LASS 整份資料自 2026-09-01 停更，收集器照設計不寫入（COL-MICRO-1）；上游恢復後這列自動消失
   expected_interval_min: 5
   supabase_tables: [live.micro_sensor_readings]
   s3_prefixes:

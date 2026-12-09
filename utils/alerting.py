@@ -25,7 +25,7 @@ import os
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 import config
 
@@ -462,6 +462,7 @@ def _still_down_due(entry: dict, now: datetime) -> bool:
 
 _MIN_STALE_MIN = 30  # 高頻收集器至少等 30 分鐘
 _DAY_MIN = 1440
+_MOVED_QUIET_HOURS = 24  # 不在本機執行的收集器，失敗紀錄這麼久沒更新就收掉
 
 
 def staleness_threshold_min(interval_minutes: int) -> int:
@@ -487,7 +488,8 @@ def _stale_line(f: dict, now: datetime) -> str:
     return f"已 {ago}{what}（門檻 {_fmt_duration(timedelta(minutes=f['threshold_min']))}{tail}）"
 
 
-def update_staleness(findings: list[dict], now: Optional[datetime] = None) -> list[str]:
+def update_staleness(findings: list[dict], now: Optional[datetime] = None, *,
+                     running: Optional[Iterable[str]] = None) -> list[str]:
     """一輪「多久沒新資料」的判斷結果 → 送出合併後的訊息，回傳實際送出的訊息（測試用）。
 
     findings：這一輪有檢查的收集器，每筆
@@ -495,6 +497,9 @@ def update_staleness(findings: list[dict], now: Optional[datetime] = None) -> li
     沒出現在 findings 的 stale:* 告警（停用、季節外）安靜收掉，只進日報「已恢復」。
     findings 可帶 last_success／last_write（datetime）：存進狀態檔，重啟後沿用（行程內紀錄會歸零）。
     狀態檔只保留這一輪有檢查的收集器（有界）。
+    running：這個行程實際啟動的收集器名。有給時，不在裡面、而且 _MOVED_QUIET_HOURS 小時內沒再
+    回報失敗的 collector:* 紀錄安靜收掉（收集器搬到別台或下線後，本機不會再有成功來清它，
+    日報會一直列「壞 N 天」；2026-11-30 台電、水利署搬 HiCloud VM 後發生過）。
     """
     now = _now(now)
     started, recovered, still = [], [], []
@@ -541,6 +546,15 @@ def update_staleness(findings: list[dict], now: Optional[datetime] = None) -> li
         for key in [k for k, e in entries.items() if e.get("kind") == "stale" and k not in seen]:
             _record_resolved(state, key, entries[key], now)
             entries.pop(key, None)
+        if running is not None:
+            here = set(running)
+            quiet = timedelta(hours=_MOVED_QUIET_HOURS)
+            for key in [k for k, e in entries.items()
+                        if e.get("kind") == "collector" and e.get("name") not in here
+                        and now - (_parse(e.get("last_seen")) or now) >= quiet]:
+                if entries[key].get("state") == "alerting":
+                    _record_resolved(state, key, entries[key], now)
+                entries.pop(key, None)
         save_state(state)
 
     tag = _instance_tag()

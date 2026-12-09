@@ -126,7 +126,8 @@ class StalenessWatch:
         cmap = monitoring.load_cross_layer_map()
         saved = alerting.persisted_activity()
         findings = []
-        for name, interval in self._targets(cmap).items():
+        targets = self._targets(cmap)
+        for name, interval in targets.items():
             plan = plan_collector(name, interval, tables, cmap, now)
             if plan is None:
                 continue
@@ -136,4 +137,4 @@ class StalenessWatch:
                 _latest(mem.get("write"), saved["last_write"].get(name)),
                 _latest(mem.get("success"), saved["last_success"].get(name)),
                 self.started_at, now))
-        return alerting.update_staleness(findings, now=now)
+        return alerting.update_staleness(findings, now=now, running=targets)

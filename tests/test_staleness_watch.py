@@ -362,3 +362,25 @@ def test_real_yaml_event_collectors_judge_by_last_success():
         assert ok["stale"] is False and ok["basis"] == "success"
         dead = evaluate(p, NOW - timedelta(days=7), NOW - timedelta(hours=6), DAY_AGO, NOW)
         assert dead["stale"] is True
+
+
+def test_moved_collector_failure_entry_is_dropped(sent):
+    """收集器搬到別台後，本機留下的 collector:* 失敗紀錄不會再被成功清掉 → 一天沒更新就收掉。"""
+    for i in range(10):
+        alerting.collector_failed("power_taipower", "timeout", interval_minutes=10,
+                                  now=NOW + timedelta(minutes=10 * i))
+    assert alerting.load_state()["entries"]["collector:power_taipower"]["state"] == "alerting"
+    # 還在本機執行（running 裡有）→ 不動
+    alerting.update_staleness([], now=NOW + timedelta(days=2), running={"power_taipower"})
+    assert "collector:power_taipower" in alerting.load_state()["entries"]
+    # 不在本機、但 24 小時內還在回報失敗 → 不動
+    alerting.update_staleness([], now=NOW + timedelta(hours=3), running={"bus"})
+    assert "collector:power_taipower" in alerting.load_state()["entries"]
+    # 沒給 running（舊呼叫方式）→ 不動
+    alerting.update_staleness([], now=NOW + timedelta(days=2))
+    assert "collector:power_taipower" in alerting.load_state()["entries"]
+    # 不在本機、超過 24 小時沒再回報 → 收掉，不發訊息
+    alerting.update_staleness([], now=NOW + timedelta(days=2), running={"bus"})
+    assert "collector:power_taipower" not in alerting.load_state()["entries"]
+    assert sent == []
+    assert not alerting.snapshot(NOW + timedelta(days=2))["active"]
