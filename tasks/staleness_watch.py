@@ -24,6 +24,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Iterable, Optional
 
+import config
 from tasks import monitoring
 from utils import alerting
 
@@ -99,6 +100,13 @@ class StalenessWatch:
             out.setdefault(name, int(cfg.get("expected_interval_min") or 0))
         return out
 
+    def _expected_names(self) -> set[str]:
+        """本機設定上應該跑的收集器（啟用即算，不論是否初始化成功；長駐 worker 的開關也是 *_ENABLED）。"""
+        from collectors.registry import COLLECTOR_REGISTRY
+        on = {e.cls.name for e in COLLECTOR_REGISTRY
+              if getattr(config, f"{e.config_prefix}_ENABLED", False)}
+        return on | set(self.extra_names) | {c.name for c in self.collectors}
+
     def _db_down(self, db: dict, now: datetime) -> bool:
         """DB_DOWN_MIN 分鐘內沒有任何一次寫入成功、且期間有失敗。"""
         window = timedelta(minutes=DB_DOWN_MIN)
@@ -137,4 +145,4 @@ class StalenessWatch:
                 _latest(mem.get("write"), saved["last_write"].get(name)),
                 _latest(mem.get("success"), saved["last_success"].get(name)),
                 self.started_at, now))
-        return alerting.update_staleness(findings, now=now, running=targets)
+        return alerting.update_staleness(findings, now=now, expected=self._expected_names())
