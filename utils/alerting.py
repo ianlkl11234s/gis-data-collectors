@@ -489,7 +489,7 @@ def _stale_line(f: dict, now: datetime) -> str:
 
 
 def update_staleness(findings: list[dict], now: Optional[datetime] = None, *,
-                     running: Optional[Iterable[str]] = None) -> list[str]:
+                     expected: Optional[Iterable[str]] = None) -> list[str]:
     """一輪「多久沒新資料」的判斷結果 → 送出合併後的訊息，回傳實際送出的訊息（測試用）。
 
     findings：這一輪有檢查的收集器，每筆
@@ -497,9 +497,11 @@ def update_staleness(findings: list[dict], now: Optional[datetime] = None, *,
     沒出現在 findings 的 stale:* 告警（停用、季節外）安靜收掉，只進日報「已恢復」。
     findings 可帶 last_success／last_write（datetime）：存進狀態檔，重啟後沿用（行程內紀錄會歸零）。
     狀態檔只保留這一輪有檢查的收集器（有界）。
-    running：這個行程實際啟動的收集器名。有給時，不在裡面、而且 _MOVED_QUIET_HOURS 小時內沒再
-    回報失敗的 collector:* 紀錄安靜收掉（收集器搬到別台或下線後，本機不會再有成功來清它，
-    日報會一直列「壞 N 天」；2026-11-30 台電、水利署搬 HiCloud VM 後發生過）。
+    expected：這台「應該」跑的收集器名（registry 裡 *_ENABLED 為真的＋長駐 worker）。有給時，不在裡面
+    （停用、或已不在 registry）、而且 _MOVED_QUIET_HOURS 小時內沒再回報失敗的 collector:* 紀錄安靜收掉
+    （收集器搬到別台或下線後，本機不會再有成功來清它，日報會一直列「壞 N 天」；2026-11-30 台電、
+    水利署搬 HiCloud VM 後發生過）。注意不能用「實際啟動的」：啟用但缺 key／建構失敗而被跳過的收集器
+    仍是持續中的故障，必須留著（Codex review PR #270）。
     """
     now = _now(now)
     started, recovered, still = [], [], []
@@ -546,8 +548,8 @@ def update_staleness(findings: list[dict], now: Optional[datetime] = None, *,
         for key in [k for k, e in entries.items() if e.get("kind") == "stale" and k not in seen]:
             _record_resolved(state, key, entries[key], now)
             entries.pop(key, None)
-        if running is not None:
-            here = set(running)
+        if expected is not None:
+            here = set(expected)
             quiet = timedelta(hours=_MOVED_QUIET_HOURS)
             for key in [k for k, e in entries.items()
                         if e.get("kind") == "collector" and e.get("name") not in here
