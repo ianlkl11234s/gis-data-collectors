@@ -63,7 +63,7 @@ road-excavation `:23／:53`；`:x5` 全為奇數分，也避開 waste `*/2`；�
 | macOS 本機（Python 3.15，含 psycopg2／boto3，2026-12-11 實測） | **60.2 MB** |
 | Linux（CI） | `tests/test_er_taichung_vm.py::test_peak_rss_measurement_script` 會在輸出留下數字（`-s` 可看）；> 130 MB 就失敗 |
 
-實際一輪是「父 runner（約 15 MB）＋子行程」，MemoryMax 200 MB 約為峰值 3 倍以上。部署後第一天再看實際值；
+實際一輪是「父 runner（不載入 psycopg2／boto3；macOS 實測約 23 MB）＋子行程」，MemoryMax 200 MB 約為峰值 3 倍以上。部署後第一天再看實際值；
 VM 上可直接跑 `python3 /opt/taichung-microsensors/measure_peak.py`。
 
 ## 部署（站主執行）
@@ -120,6 +120,7 @@ sudo bash /opt/taichung-microsensors/setup_cron.sh   # 先備份 crontab 到 /ro
 - `/var/log/taichung-microsensors/collect.log` 每 10 分鐘一行 `[INFO] taichung_microsensors: ok`，沒有 `記憶體不足`。
 - 隔天 03:39 後看 `/var/log/taichung-microsensors/archive.log` 與 S3 `taichung_microsensors/archives/` 有前一天的 tar.gz。
 - 隔天 07:00 的 VM 健康報告出現 `taichung_microsensors`、沒有紅燈。
+- 新目標與記憶體指標（`mem avail`、MemAvailable／swap／PSI 告警）要 **重新部署 `external/_shared/health_report.py` 到 VM**（`/opt/external-health/`，見 `external/_shared/README.md`）；日報那行的 `mem avail` 要 pulse-host 的 daily_report 重新部署後才看得到。VM 若用 `EXTERNAL_VM_HEALTH_CONFIG` 自訂 yaml，新 target 不會自動出現，要手動加。
 
 ## 回滾
 

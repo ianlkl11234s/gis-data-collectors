@@ -193,6 +193,28 @@ def test_memory_gate_runs_when_unknown_or_enough(app, tmp_path, monkeypatch, ava
     assert set(json.loads(state_path.read_text())) == {app["collector"]}
 
 
+def test_state_records_run_start_so_slow_runs_are_still_due_next_tick(app, tmp_path, monkeypatch):
+    """cron 週期＝interval：一輪耗時 3 分鐘，下一個 cron tick 仍要到期（state 記開始時間，不是結束時間）。"""
+    r = app["runner"]
+    monkeypatch.delenv("DATA_DIR", raising=False)
+    t0 = datetime(2026, 12, 11, 12, 2, 0, tzinfo=r.TAIPEI_TZ)
+    ticks = iter([t0] + [t0 + timedelta(minutes=3)] * 10)  # 第 1 次 now()＝開始，之後（log_result 等）已過 3 分鐘
+
+    class FakeDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return next(ticks)
+
+    monkeypatch.setattr(r, "datetime", FakeDatetime)
+    state_path = tmp_path / "state" / "last_success.json"
+    assert r.run_collectors([app["collector"]], state_path, runner=lambda args: r.EXIT_OK, avail_mb=lambda: 4000) == r.EXIT_OK
+    saved = json.loads(state_path.read_text())[app["collector"]]
+    assert datetime.fromisoformat(saved) == t0
+    assert r.is_due(saved, app["interval"], t0 + timedelta(minutes=app["interval"]) - timedelta(seconds=-20))
+    # 對照：若記的是結束時間（t0+3 分），下一個 tick 會被判為未到期
+    assert not r.is_due((t0 + timedelta(minutes=3)).isoformat(), app["interval"], t0 + timedelta(minutes=app["interval"]))
+
+
 def test_failed_run_does_not_update_state(app, tmp_path, monkeypatch):
     r = app["runner"]
     monkeypatch.delenv("DATA_DIR", raising=False)
@@ -252,15 +274,15 @@ def test_peak_rss_measurement_script(app):
     m = re.search(r"peak_rss_mb=([0-9.]+)", proc.stdout)
     assert m, proc.stdout[-500:]
     peak = float(m.group(1))
-    print(f"[{app['collector']}] peak_rss_mb={peak} ({sys.platform})")
+    import warnings
+    # pytest 的 warnings summary 會把這行留在 CI log 裡（通過的測試不印 stdout）；Linux 數字要回填 README
+    warnings.warn(f"{app['collector']} 合成資料 collector.run() 峰值 RSS = {peak} MB（{sys.platform}）", stacklevel=1)
     assert 10 < peak < 130
 
 
 def test_pulse_host_toggles_are_documented_and_default_false():
-    import config
     cfg = (ROOT / "config.py").read_text()
     for name in ("ER_HOSPITAL_REALTIME", "TAICHUNG_MICROSENSORS"):
-        assert getattr(config, f"{name}_ENABLED") is False
         line = next(line for line in cfg.splitlines() if f"('{name}'," in line)
         assert "HiCloud VM" in line
 

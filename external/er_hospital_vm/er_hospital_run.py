@@ -237,11 +237,14 @@ def run_collectors(selected: list[str], state_path: Path, runner=spawn, avail_mb
         runner(["--_child-flush-buffer"])
     exit_code = EXIT_OK
     for name in selected:
+        # state 記「本輪開始時間」而不是結束時間：cron 週期等於 collector interval、判斷到期又只留 10% 寬限，
+        # 記結束時間的話，只要一輪耗時超過 interval 的 10% 就會讓下一個 cron 判為未到期、變成隔輪才跑。
+        started = datetime.now(TAIPEI_TZ)
         rc = runner(["--_child-run", name])
         log_result(name, rc)
         if rc == EXIT_OK:
             state = load_state(state_path)
-            state[name] = datetime.now(TAIPEI_TZ).isoformat(timespec="seconds")
+            state[name] = started.isoformat(timespec="seconds")
             save_state(state_path, state)
         else:
             exit_code = EXIT_FAILED

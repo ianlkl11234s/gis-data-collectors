@@ -61,7 +61,7 @@ road-excavation `:23／:53`；歸檔 03:35 避開 03:00/05/10/15/20/21/25/27/29/
 | macOS 本機（Python 3.15，含 psycopg2／boto3，2026-12-11 實測） | **60.9 MB** |
 | Linux（CI） | `tests/test_er_taichung_vm.py::test_peak_rss_measurement_script` 會在輸出留下數字（`-s` 可看）；> 130 MB 就失敗 |
 
-實際一輪是「父 runner（不載入 psycopg2／boto3，約 15 MB）＋子行程」，MemoryMax 200 MB 約為峰值 3 倍以上。
+實際一輪是「父 runner（不載入 psycopg2／boto3；macOS 實測約 23 MB）＋子行程」，MemoryMax 200 MB 約為峰值 3 倍以上。
 部署後第一天再用 `ps`／health 看實際值；VM 上也可直接跑 `python3 /opt/er-hospital/measure_peak.py`。
 
 ## 部署（站主執行）
@@ -117,6 +117,7 @@ sudo bash /opt/er-hospital/setup_cron.sh              # 先備份 crontab 到 /r
 - `/var/log/er-hospital/collect.log` 每 15 分鐘一行 `[INFO] er_hospital_realtime: ok`，沒有 `記憶體不足`。
 - 隔天 03:35 後看 `/var/log/er-hospital/archive.log` 與 S3 `er_hospital_realtime/archives/` 有前一天的 tar.gz。
 - 隔天 07:00 的 VM 健康報告出現 `er_hospital_realtime`、沒有紅燈。
+- 新目標與記憶體指標（`mem avail`、MemAvailable／swap／PSI 告警）要 **重新部署 `external/_shared/health_report.py` 到 VM**（`/opt/external-health/`，見 `external/_shared/README.md`）；日報那行的 `mem avail` 要 pulse-host 的 daily_report 重新部署後才看得到。VM 若用 `EXTERNAL_VM_HEALTH_CONFIG` 自訂 yaml，新 target 不會自動出現，要手動加。
 
 ## 回滾
 
