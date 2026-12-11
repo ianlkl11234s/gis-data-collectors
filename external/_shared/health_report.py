@@ -8,12 +8,13 @@
 
 統計範圍：
   - 各 collector log 過去 24h: runs / success / last_success / last_count
-  - VM uptime / load avg / disk usage / data dir 各子目錄大小
+  - VM uptime / load avg / disk usage / 記憶體（MemAvailable、swap、PSI）/ data dir 各子目錄大小
   - Outbound 健檢：對 ship_ais / waste_positions 的來源 API 各 ping 一次
     （提早發現「IP 又被擋」這種大事）
   - 告警檢查（2026-11-08 加，結果放 snapshot["alerts"]，daily_report 會在 Telegram 日報標 🔴）：
       · 根目錄磁碟使用率 > DISK_ALERT_PCT（80%）
       · 有日期目錄超過「保留天數 + 2 天」仍留在本機（歸檔卡住）
+      · MemAvailable < 150 MB 紅、< 250 MB 黃；swap > 1024 MB 黃；PSI memory full avg300 > 10 黃（讀不到記 None，MemAvailable 讀不到＝黃）
       · target 有 status_file（收集器自己寫的紅黃燈，fire119 起）：alerts 併入紅燈、warnings 另列黃燈
 
 部署：
@@ -200,6 +201,32 @@ DEFAULT_TARGETS: list[dict] = [
         "expected_interval_min": 30,
         "max_success_age_min": 180,
     },
+    # er-hospital（2026-12-11）：er_hospital_run.py 每輪印一行「er_hospital_realtime: ok／FAILED」（log_result）。
+    # 不設 outbound：NHI 憑證缺 Subject Key Identifier，這裡的 urllib 會驗證失敗而誤報（collector 本身用 verify=False）。
+    {
+        "name": "er_hospital_realtime",
+        "log_path": "/var/log/er-hospital/collect.log",
+        "data_dir": "/var/lib/er-hospital/data/er_hospital_realtime",
+        "run_pattern": r"\[(?:INFO|ERROR)\] er_hospital_realtime: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] er_hospital_realtime: ok",
+        "expected_interval_min": 15,
+        "max_success_age_min": 90,
+    },
+    # taichung-microsensors（2026-12-11）：taichung_microsensors_run.py 每輪印一行「taichung_microsensors: ok／FAILED」。
+    # 上游凍結時 collector 不寫 DB 但仍回成功（資料新鮮度由 DB 端 freshness 管），這裡看的是 runner 有沒有在跑。
+    {
+        "name": "taichung_microsensors",
+        "log_path": "/var/log/taichung-microsensors/collect.log",
+        "data_dir": "/var/lib/taichung-microsensors/data/taichung_microsensors",
+        "outbound": [
+            {"label": "taichung_opendata", "host": "newdatacenter.taichung.gov.tw",
+             "path": "/api/v1/no-auth/resource.download?rid=5a16b622-95ca-4e80-9d9f-e62a42962f4e"},
+        ],
+        "run_pattern": r"\[(?:INFO|ERROR)\] taichung_microsensors: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] taichung_microsensors: ok",
+        "expected_interval_min": 10,
+        "max_success_age_min": 60,
+    },
     # wra（2026-11-30）：wra_run.py 每支每輪印一行「<name>: ok／FAILED」，5 支共用一份 log。
     # 每日兩支一天跑 2 次（10:43、16:43）；燈號沒變時整批不寫仍算 ok。
     {
@@ -307,6 +334,12 @@ DEFAULT_TARGETS: list[dict] = [
 DISK_ALERT_PCT = int(os.environ.get("VM_DISK_ALERT_PCT", "80"))
 STALE_GRACE_DAYS = 2
 
+# 記憶體（2026-12-11 加；VM 只有 920 MB、可用約 350 MB，14 個 app 共用）
+MEM_ALERT_MB = int(os.environ.get("VM_MEM_ALERT_MB", "150"))    # MemAvailable < 此值 → 紅燈
+MEM_WARN_MB = int(os.environ.get("VM_MEM_WARN_MB", "250"))      # MemAvailable < 此值 → 黃燈
+SWAP_WARN_MB = int(os.environ.get("VM_SWAP_WARN_MB", "1024"))   # swap 使用 > 此值 → 黃燈
+PSI_WARN = float(os.environ.get("VM_PSI_MEM_FULL_WARN", "10"))  # /proc/pressure/memory full avg300 > 此值 → 黃燈
+
 # 歸檔滯留檢查：每支 app 的資料根目錄、保留天數來源（app .env 的 ARCHIVE_RETENTION_DAYS）
 # keep_extra：archive 腳本實際多留的天數（immigration 保留 N+1 天）
 ARCHIVE_TARGETS: list[dict] = [
@@ -329,6 +362,10 @@ ARCHIVE_TARGETS: list[dict] = [
      "collectors": ["cdc_dengue_cluster", "motcmpb_nav_notices"], "default_retention": 7},
     {"app": "taipower", "root": "/var/lib/taipower/data",
      "collectors": ["power_taipower", "nuclear_radiation", "lightning_events"], "default_retention": 3},
+    {"app": "er-hospital", "root": "/var/lib/er-hospital/data",
+     "collectors": ["er_hospital_realtime"], "default_retention": 3},
+    {"app": "taichung-microsensors", "root": "/var/lib/taichung-microsensors/data",
+     "collectors": ["taichung_microsensors"], "default_retention": 3},
     {"app": "wra", "root": "/var/lib/wra/data",
      "collectors": ["river_water_level", "groundwater_level", "water_reservoir",
                     "water_reservoir_daily_ops", "wra_drought_alert"], "default_retention": 3},
@@ -391,6 +428,34 @@ def run_checks(system: dict, targets: list[dict] | None = None, today: datetime 
                 shown = ", ".join(dates[:5]) + (f" …共 {len(dates)} 天" if len(dates) > 5 else "")
                 alerts.append(f"{name} 有日期目錄超過保留 {keep}+{STALE_GRACE_DAYS} 天未清：{shown}")
     return {"disk_alert_pct": DISK_ALERT_PCT, "stale_date_dirs": stale}, alerts
+
+
+def memory_checks(system: dict) -> tuple[dict, list[str], list[str]]:
+    """記憶體告警；回 (明細, alerts 紅, warnings 黃)。讀不到的指標記 None，不當成正常或 0。
+
+    MemAvailable < MEM_ALERT_MB 紅、< MEM_WARN_MB 黃；swap 使用 > SWAP_WARN_MB 黃；PSI full avg300 > PSI_WARN 黃。
+    MemAvailable 讀不到＝無法判斷 → 黃燈；PSI 讀不到（核心未開 PSI）只在明細標 None，不告警。
+    """
+    alerts: list[str] = []
+    warnings: list[str] = []
+    avail = system.get("mem_available_mb")
+    swap = system.get("swap_used_mb")
+    psi = system.get("psi_mem_full_avg300")
+    if avail is None:
+        warnings.append("無法讀取 MemAvailable（/proc/meminfo），記憶體狀態未知")
+    elif avail < MEM_ALERT_MB:
+        alerts.append(f"可用記憶體 {avail} MB < {MEM_ALERT_MB} MB（收集器開始跳過、有 OOM 風險）")
+    elif avail < MEM_WARN_MB:
+        warnings.append(f"可用記憶體 {avail} MB < {MEM_WARN_MB} MB")
+    if swap is not None and swap > SWAP_WARN_MB:
+        warnings.append(f"swap 使用 {swap} MB > {SWAP_WARN_MB} MB")
+    if psi is not None and psi > PSI_WARN:
+        warnings.append(f"記憶體壓力 PSI full avg300 = {psi} > {PSI_WARN:g}")
+    detail = {
+        "mem_alert_mb": MEM_ALERT_MB, "mem_warn_mb": MEM_WARN_MB, "swap_warn_mb": SWAP_WARN_MB,
+        "psi_warn": PSI_WARN, "mem_available_mb": avail, "swap_used_mb": swap, "psi_mem_full_avg300": psi,
+    }
+    return detail, alerts, warnings
 
 
 def status_file_checks(targets: list[dict], now: datetime | None = None) -> tuple[dict, list[str], list[str]]:
@@ -459,6 +524,33 @@ def load_targets() -> list[dict]:
 # ────────────────────────────────────────────────────────────────────
 # 系統指標
 # ────────────────────────────────────────────────────────────────────
+def read_memory_metrics(meminfo: str = "/proc/meminfo", psi: str = "/proc/pressure/memory") -> dict:
+    """MemAvailable／swap 使用量（MB）與 PSI full avg300；任何一項讀不到就是 None（不是 0）。"""
+    out: dict = {"mem_available_mb": None, "swap_used_mb": None, "psi_mem_full_avg300": None}
+    try:
+        kb: dict[str, int] = {}
+        with open(meminfo, encoding="utf-8") as f:
+            for line in f:
+                key, _, rest = line.partition(":")
+                if key in ("MemAvailable", "SwapTotal", "SwapFree"):
+                    kb[key] = int(rest.split()[0])
+        if "MemAvailable" in kb:
+            out["mem_available_mb"] = kb["MemAvailable"] // 1024
+        if "SwapTotal" in kb and "SwapFree" in kb:
+            out["swap_used_mb"] = max(kb["SwapTotal"] - kb["SwapFree"], 0) // 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    try:
+        with open(psi, encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("full "):
+                    fields = dict(p.split("=", 1) for p in line.split()[1:] if "=" in p)
+                    out["psi_mem_full_avg300"] = float(fields["avg300"])
+    except (OSError, ValueError, KeyError):
+        pass
+    return out
+
+
 def system_metrics() -> dict:
     out: dict = {"hostname": socket.gethostname()}
     try:
@@ -472,6 +564,7 @@ def system_metrics() -> dict:
         out["load_avg_1m"] = round(load1, 2)
     except Exception:
         out["load_avg_1m"] = None
+    out.update(read_memory_metrics())
     try:
         res = subprocess.run(["df", "-h", "/"], capture_output=True, text=True, timeout=5)
         line = res.stdout.splitlines()[1].split()
@@ -625,6 +718,9 @@ def build_snapshot() -> dict:
     checks, alerts = run_checks(system)
     checks["status_files"], st_alerts, warnings = status_file_checks(targets)
     alerts.extend(st_alerts)
+    checks["memory"], mem_alerts, mem_warnings = memory_checks(system)
+    alerts.extend(mem_alerts)
+    warnings.extend(mem_warnings)
     alerts.extend(freshness_alerts(targets, collectors_report))
     return {
         "host": os.environ.get("VM_HOSTNAME") or socket.gethostname(),
@@ -663,7 +759,7 @@ def main() -> int:
     for warning in snapshot.get("warnings") or []:
         print(f"🟡 WARNING: {warning}")
     if not snapshot["alerts"]:
-        print("✓ checks: 磁碟與歸檔滯留皆正常")
+        print("✓ checks: 磁碟、歸檔滯留與記憶體皆正常")
     try:
         s3_path = upload_snapshot(snapshot)
         print(f"\n✓ uploaded → {s3_path}")

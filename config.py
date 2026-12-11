@@ -425,7 +425,7 @@ _COLLECTOR_TOGGLES = (
     ('AIR_QUALITY_IMAGERY',          False, 60),
     ('AIR_QUALITY',                  False, 60),
     ('AIR_QUALITY_MICROSENSORS',     False, 5),
-    ('TAICHUNG_MICROSENSORS',        False, 10),  # COL-MICRO-1：臺中市微型感測（data.gov.tw 152428，免金鑰，上游每 10 分鐘）→ live.micro_sensor_readings source='taichung'
+    ('TAICHUNG_MICROSENSORS',        False, 10),  # ⚠️ 2026-12-11 起改跑 HiCloud VM（external/taichung_microsensors_vm/），VM 驗證後 pulse-host 設 false。COL-MICRO-1：臺中市微型感測（data.gov.tw 152428，免金鑰，上游每 10 分鐘）→ live.micro_sensor_readings source='taichung'
     ('WATER_RESERVOIR',              False, 60),   # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；水庫水情＋基本資料
     ('RIVER_WATER_LEVEL',            False, 10),   # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；河川水位
     ('RAIN_GAUGE_REALTIME',          False, 10),
@@ -439,7 +439,7 @@ _COLLECTOR_TOGGLES = (
     ('WASTE_MATCH',                  False, 5),    # 垃圾車 OSRM map-matching，輸出 matched daily pre-aggregate
     ('ROAD_EVENT_LIVE',              False, 5),    # TDX RoadEvent LiveEvent (freeway+highway+city)
     ('ROAD_EVENT_PLANNED',           False, 720),  # TDX RoadEvent Event/City（預告型，12 hr）
-    ('ER_HOSPITAL_REALTIME',         False, 15),   # 健保署重度級急診即時量能（來源每 15 分更新，無金鑰，無歷史）
+    ('ER_HOSPITAL_REALTIME',         False, 15),   # ⚠️ 2026-12-11 起改跑 HiCloud VM（external/er_hospital_vm/），VM 驗證後 pulse-host 設 false。健保署重度級急診即時量能（來源每 15 分更新，無金鑰，無歷史）
     ('POWER_TAIPOWER',               False, 10),   # 台電即時電力供需（系統供需+各機組+區域用電，來源每 10 分更新，無金鑰）；⚠️ 2026-11-30 起跑 HiCloud VM（external/taipower_vm/），pulse-host 維持 false
     # ⚠️ 上游自 2026-07-10 起靜默斷供（端點 200 但永遠只有標題行）→ interval 1→30 省請求。
     #    **恢復時必須立刻調回 1**：端點是 1min 整檔覆寫，每批只存在 60 秒，30 分鐘會漏 29/30。

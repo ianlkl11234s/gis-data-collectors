@@ -29,6 +29,8 @@
 | `road_excavation`（道路挖掘施工） | 公路局 `dgs.thb.gov.tw` KML、北市 Azure blob、新北／臺中／屏東／高雄開放資料 | 同上 VM（待部署，migration 585）。單一 runner 每 30 分鐘 cron、25 個抓取單位各有間隔；flock＋timeout＋nice／ionice＋MemoryMax＋記憶體門檻＋自動降頻＋略過時段。**主 repo 沒有對應 collector**（cross_layer_map 登記為 hicloud_vm、列在 NON_COLLECTOR_TASKS），解析在 `utils/road_excavation.py`。寫 `live.road_excavation_spans`（期間表，只寫有變化的版本） | [`external/road_excavation_vm/`](../external/road_excavation_vm/) |
 | `correctional_daily_snapshot` | 法務部矯正署 `prisonmuseum.moj.gov.tw` | 同上 VM（2026-11-07 起，借用 moa_opendata runner）；Linode 主機連線被拒。**2026-11-07 暫停**：上游自 2026-05-15 未更新，runner 內已註解 | [`external/moa_opendata_vm/`](../external/moa_opendata_vm/) |
 | `power_taipower`、`nuclear_radiation`、`lightning_events` | 台電 `service.taipower.com.tw` | 同上 VM（2026-11-30 部署 86177e6：`/opt/taipower/`）；**不重寫**，runner 直接跑主 repo 的 collector class（照 moa_opendata_vm）。2026-11-27 起對 pulse-host 讀取逾時、台灣 IP 正常；pulse-host 端 3 個 `*_ENABLED` 設 false | [`external/taipower_vm/`](../external/taipower_vm/README.md) |
+| `er_hospital_realtime`（急診壅塞） | 健保署 `info.nhi.gov.tw` | 同上 VM（2026-12-11 開 PR，**尚未部署**）：`/opt/er-hospital/`；做法同 taipower_vm（直接跑主 repo collector class）。對 pulse-host 連線被重置、台灣 IP 正常；pulse-host 端 `ER_HOSPITAL_REALTIME_ENABLED` 設 false。cron `:02／:17／:32／:47`、歸檔 03:35 | [`external/er_hospital_vm/`](../external/er_hospital_vm/README.md) |
+| `taichung_microsensors`（臺中微型感測，`live.micro_sensor_readings` source='taichung'） | 臺中市政府 `newdatacenter.taichung.gov.tw` | 同上 VM（2026-12-11 開 PR，**尚未部署**）：`/opt/taichung-microsensors/`；做法同上。對 pulse-host 連線逾時、台灣 IP 正常；pulse-host 端 `TAICHUNG_MICROSENSORS_ENABLED` 設 false。cron `:05／:15／…／:55`、歸檔 03:39 | [`external/taichung_microsensors_vm/`](../external/taichung_microsensors_vm/README.md) |
 | `river_water_level`、`groundwater_level`、`water_reservoir`、`water_reservoir_daily_ops`、`wra_drought_alert` | 水利署 `opendata.wra.gov.tw`、`www.wra.gov.tw` | 同上 VM（2026-11-30 開 PR，**尚未部署**）；做法同 taipower_vm。2026-11-27 起 F5 對 pulse-host 回「Request Rejected」、台灣 IP 正常；`iot.wra.gov.tw` 系列沒被擋、留在 pulse-host | [`external/wra_vm/`](../external/wra_vm/README.md) |
 | `freeway_tdcs`（TDCS 六表）、`freeway_tdcs_m06a`、`freeway_motc20`（CMS／VD 抽樣）、車速回放資料包 | 高公局 `tisvcloud.freeway.gov.tw`（官方 TDCS 只留 35 天） | 同上 VM（2026-12-02 部署，`/opt/freeway-tisv`；R2 發布待種子後開）；新寫的單檔 runner（非主 repo collector class）：原始檔歸檔 S3、車速資料包寫 R2 `freeway-gantry/v1/`，不寫 Supabase。含 motc20 回補指令 | [`external/freeway_tisv_vm/`](../external/freeway_tisv_vm/README.md) |
 
@@ -62,6 +64,8 @@
 | `data.moa.gov.tw`（農業部開放資料）| **高**（2026-10-23 實證 Zeabur JP IP ConnectTimeout，`www.moa.gov.tw` 仍可連）|
 | `service.taipower.com.tw`（台電開放資料）| **高**（2026-11-27 實證 pulse-host Read timed out，台灣 IP 200）|
 | `opendata.wra.gov.tw`、`www.wra.gov.tw`（水利署）| **高**（2026-11-27 實證 pulse-host 收到 F5「Request Rejected」；`iot.wra.gov.tw` 仍可連）|
+| `info.nhi.gov.tw`（健保署）| **高**（2026-12-11 實證 pulse-host Connection reset，台灣 IP 200）|
+| `newdatacenter.taichung.gov.tw`（臺中市資料平台）| **高**（2026-12-11 實證 pulse-host 逾時，台灣 IP 200）|
 | `*.cwa.gov.tw`（氣象） | 中（部分 API 仍開放） |
 | `data.gov.tw` | 低（國際 IP 多半 OK） |
 | `tdx.transportdata.tw` | 低（明確開放 API 給開發者） |

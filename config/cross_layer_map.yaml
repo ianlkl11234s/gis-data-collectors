@@ -538,12 +538,13 @@ air_quality_microsensors:
 taichung_microsensors:
   label: 臺中市微型感測器
   enabled: true
-  deployment: pulse_host
+  deployment: hicloud_vm        # ⚠️ Taiwan IP required（newdatacenter.taichung.gov.tw 擋 pulse-host）
   expected_interval_min: 10
   supabase_tables: [live.micro_sensor_readings]
   s3_prefixes:
     - {prefix: taichung_microsensors/archives/, expected_daily: false}
   critical: false
+  notes: 2026-12-11 起移到 HiCloud VM（external/taichung_microsensors_vm/，同一份主 repo 程式）：newdatacenter.taichung.gov.tw 對 pulse-host 連線逾時、台灣 IP 正常；pulse-host 端 TAICHUNG_MICROSENSORS_ENABLED 設 false（VM 驗證後）。
 
 # ─────────────────────────────────────────────────────────
 # 水利
@@ -695,12 +696,13 @@ waste_match:
 er_hospital_realtime:
   label: 急診壅塞
   enabled: true
-  deployment: pulse_host
+  deployment: hicloud_vm        # ⚠️ Taiwan IP required（info.nhi.gov.tw 擋 pulse-host）
   expected_interval_min: 15
   supabase_tables: [live.er_hospital_status, live.er_hospital_current]
   s3_prefixes:
     - {prefix: er_hospital_realtime/archives/, expected_daily: false}
   critical: false
+  notes: 2026-12-11 起移到 HiCloud VM（external/er_hospital_vm/，同一份主 repo 程式）：info.nhi.gov.tw 對 pulse-host 連線被重置、台灣 IP 正常；pulse-host 端 ER_HOSPITAL_REALTIME_ENABLED 設 false（VM 驗證後）。
 
 power_taipower:
   label: 台電供電
