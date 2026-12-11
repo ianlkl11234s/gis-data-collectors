@@ -17,6 +17,8 @@ echo "[3/3] 安裝 cron（每天 07:00 推 health snapshot 到 S3）"
 TMP=$(mktemp)
 crontab -l 2>/dev/null > "$TMP" || true
 sed -i '/# ─── external-health cron BEGIN ───/,/# ─── external-health cron END ───/d' "$TMP"
+# 舊版安裝的那行沒有 BEGIN/END 標記（2026-12-11 HiCloud VM 實況），也一併刪掉，避免重跑後 07:00 出現兩行
+sed -i '\#/opt/external-health/health_report.py#d' "$TMP"
 cat >>"$TMP" <<'EOF'
 # ─── external-health cron BEGIN ───
 # 每天 07:00 推 VM health snapshot 到 S3 給 Zeabur daily_report 撈
