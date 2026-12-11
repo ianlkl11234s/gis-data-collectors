@@ -302,6 +302,12 @@ def replay_required() -> bool:
     return bool(os.environ.get("R2_BUCKET"))
 
 
+def replay_in_scope(c: dict, day: str, now: datetime) -> bool:
+    """車速回放（replay.run）只重建最近 lookback 天；更早的日子永遠不會有新的 replay_published，
+    再等定稿版只會讓歸檔永遠被擋（R2 上那幾天由 analytics 種子發布）。"""
+    return day >= T.day_str(now - timedelta(days=c["lookback"]))
+
+
 def archive_pass(s3, c: dict, st: dict, now: datetime) -> dict:
     """掃本機所有 freeway_tdcs 日期目錄（不限回掃天數）；完整者歸檔。回傳 {archived, blocked, failed}。"""
     res = {"archived": 0, "blocked": [], "failed": 0}
@@ -317,7 +323,7 @@ def archive_pass(s3, c: dict, st: dict, now: datetime) -> dict:
             if not day_final(c, day, prods, st, now):
                 res["blocked"].append(f"{day}/{group}:未定稿")
                 continue
-            if group == "main" and replay_required() and not st["replay_published"].get(day, {}).get("final"):
+            if group == "main" and replay_required() and replay_in_scope(c, day, now) and not st["replay_published"].get(day, {}).get("final"):
                 res["blocked"].append(f"{day}/{group}:車速資料包尚未發布定稿版")
                 continue
             key = s3_key(group, day)

@@ -291,6 +291,22 @@ def test_archive_waits_for_replay_final_when_r2_configured(tmp_path, monkeypatch
     assert D.archive_pass(s3, c, st, NOW)["archived"] == 1
 
 
+def test_archive_replay_gate_only_inside_replay_window(tmp_path, monkeypatch):
+    """回放窗（lookback 天）以外的日子不被 replay gate 擋；窗內未定稿仍被擋。"""
+    monkeypatch.setenv("R2_BUCKET", "x")
+    c = make_cfg(tmp_path, m06a=False, lookback=5)
+    st = {"fetch": {}, "archived": {}, "replay_published": {}}
+    _final_day(c, st, "20261201")   # NOW=12-12、lookback=5 → 窗起點 12-07，12-01 在窗外
+    s3 = FakeS3()
+    res = D.archive_pass(s3, c, st, NOW)
+    assert res["archived"] == 1 and "20261201" in st["archived"]["main"]
+    c2 = make_cfg(tmp_path / "b", m06a=False, lookback=35)
+    st2 = {"fetch": {}, "archived": {}, "replay_published": {}}
+    _final_day(c2, st2, "20261201")  # 窗內且沒有 replay 定稿 → 仍被擋
+    res2 = D.archive_pass(FakeS3(), c2, st2, NOW)
+    assert res2["archived"] == 0 and any("車速資料包尚未發布定稿版" in b for b in res2["blocked"])
+
+
 def test_archive_m06a_separate_plain_tar(tmp_path, monkeypatch):
     monkeypatch.delenv("R2_BUCKET", raising=False)
     c = make_cfg(tmp_path, m06a=True, m06a_keep_days=0)
