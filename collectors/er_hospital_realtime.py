@@ -1,4 +1,5 @@
 """
+⚠️ Taiwan IP required, runs on external VM（external/er_hospital_vm/，2026-12-11 起；pulse-host 境外 IP 連線被重置）。
 重度級急救責任醫院急診即時訊息收集器
 
 資料來源：衛生福利部中央健康保險署（NHI）即時 API

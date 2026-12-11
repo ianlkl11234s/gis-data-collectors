@@ -67,6 +67,8 @@ HICLOUD_VM_COLLECTORS = frozenset({
     "power_taipower", "nuclear_radiation", "lightning_events",
     # 2026-11-30 水利署 F5 擋 pulse-host（opendata.wra.gov.tw／www.wra.gov.tw）→ external/wra_vm/
     "river_water_level", "groundwater_level", "water_reservoir", "water_reservoir_daily_ops", "wra_drought_alert",
+    # 2026-12-11 info.nhi.gov.tw／newdatacenter.taichung.gov.tw 擋 pulse-host → external/er_hospital_vm/、external/taichung_microsensors_vm/
+    "er_hospital_realtime", "taichung_microsensors",
 })
 
 # Fixed-time production tasks live outside _COLLECTOR_TOGGLES/registry but still

@@ -11,6 +11,8 @@
 /var/log/road-excavation/*.log
 /var/log/taipower/*.log
 /var/log/wra/*.log
+/var/log/er-hospital/*.log
+/var/log/taichung-microsensors/*.log
 /var/log/freeway-tisv/*.log
 /var/log/<app>/*.log
 {

@@ -1,4 +1,5 @@
 """
+⚠️ Taiwan IP required, runs on external VM（external/taichung_microsensors_vm/，2026-12-11 起；pulse-host 境外 IP 連線逾時）。
 臺中市空氣品質微型感測器收集器
 
 來源: 臺中市政府「臺中市空氣品質微型感測資料」（data.gov.tw 152428，政府資料開放授權條款第 1 版）
