@@ -59,7 +59,7 @@ road-excavation `:23／:53`；歸檔 03:35 避開 03:00/05/10/15/20/21/25/27/29/
 | 環境 | 峰值 RSS |
 |---|---|
 | macOS 本機（Python 3.15，含 psycopg2／boto3，2026-12-11 實測） | **60.9 MB** |
-| Linux（CI） | `tests/test_er_taichung_vm.py::test_peak_rss_measurement_script` 會在輸出留下數字（`-s` 可看）；> 130 MB 就失敗 |
+| Linux（CI，ubuntu、Python 3.11，2026-12-11 PR #272 實測，VmHWM） | **48.4 MB**（含 psycopg2／boto3；`tests/test_er_taichung_vm.py::test_peak_rss_measurement_script` 的 warnings summary 可再看；> 130 MB 就失敗）|
 
 實際一輪是「父 runner（不載入 psycopg2／boto3；macOS 實測約 23 MB）＋子行程」，MemoryMax 200 MB 約為峰值 3 倍以上。
 部署後第一天再用 `ps`／health 看實際值；VM 上也可直接跑 `python3 /opt/er-hospital/measure_peak.py`。

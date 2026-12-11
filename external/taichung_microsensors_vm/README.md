@@ -61,7 +61,7 @@ road-excavation `:23／:53`；`:x5` 全為奇數分，也避開 waste `*/2`；�
 | 環境 | 峰值 RSS |
 |---|---|
 | macOS 本機（Python 3.15，含 psycopg2／boto3，2026-12-11 實測） | **60.2 MB** |
-| Linux（CI） | `tests/test_er_taichung_vm.py::test_peak_rss_measurement_script` 會在輸出留下數字（`-s` 可看）；> 130 MB 就失敗 |
+| Linux（CI，ubuntu、Python 3.11，2026-12-11 PR #272 實測，VmHWM） | **49.9 MB**（含 psycopg2／boto3；`tests/test_er_taichung_vm.py::test_peak_rss_measurement_script` 的 warnings summary 可再看；> 130 MB 就失敗）|
 
 實際一輪是「父 runner（不載入 psycopg2／boto3；macOS 實測約 23 MB）＋子行程」，MemoryMax 200 MB 約為峰值 3 倍以上。部署後第一天再看實際值；
 VM 上可直接跑 `python3 /opt/taichung-microsensors/measure_peak.py`。
