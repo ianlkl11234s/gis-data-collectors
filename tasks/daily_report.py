@@ -730,12 +730,14 @@ class DailyReportTask:
             disk = sys_.get("disk_used_pct")
             load = sys_.get("load_avg_1m")
             up = sys_.get("uptime_days")
+            mem = sys_.get("mem_available_mb")
+            mem_txt = f"{mem} MB" if mem is not None else "n/a"  # 舊 snapshot 或讀不到：顯示 n/a，不當成 0
             egress = snap.get("egress_ip", "?")
             alerts = snap.get("alerts") or []
             warnings = snap.get("warnings") or []
             flag = "🔴" if alerts else ("🟡" if warnings else "🟢")
             parts.append(
-                f"  {flag} `{host}` ({egress}) up {up}d / load {load} / disk {disk}%"
+                f"  {flag} `{host}` ({egress}) up {up}d / load {load} / mem avail {mem_txt} / disk {disk}%"
             )
             # VM 端告警（health_report.run_checks：磁碟 >80%、歸檔滯留；收集器 status_file 的紅燈）
             for alert in alerts:
