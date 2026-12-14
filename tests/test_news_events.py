@@ -784,3 +784,107 @@ class TestPendingSpool:
         c.dry_run = True
         c.collect()
         assert not (tmp_path / 'news_events' / 'pending.jsonl').exists()
+
+
+def _inspection_error():
+    """OpenRouter 轉回阿里雲內容審查的實際格式（2026-12-14 實打）。"""
+    err = requests.HTTPError('403')
+    err.response = SimpleNamespace(status_code=403, json=lambda: {'error': {
+        'code': 403, 'message': 'Upstream error from Alibaba: Output data may contain inappropriate content.',
+        'metadata': {'provider_name': 'Alibaba', 'provider_error_code': 'data_inspection_failed'},
+    }})
+    return err
+
+
+class TestContentRejectionSplit:
+    """一則被內容審查擋下時，不能拖住同批其他則。"""
+
+    @staticmethod
+    def _llm(blocked, calls, exc_factory=_inspection_error):
+        def call(batch, _gaz):
+            calls.append([it['url'] for it in batch])
+            if any(it['url'].endswith(blocked) for it in batch):
+                raise exc_factory()
+            return {i: _annotation(i) for i in range(len(batch))}, _usage()
+        return Mock(side_effect=call)
+
+    @pytest.mark.parametrize('exc_factory', [
+        _inspection_error, lambda: json.JSONDecodeError('Unterminated string', '{', 1),
+    ])
+    def test_only_blocked_item_is_held_back(self, pending_env, tmp_path, monkeypatch, exc_factory):
+        monkeypatch.setattr(news_events, 'LLM_BATCH_SIZE', 15)
+        c = pending_env(_feed(8))
+        calls = []
+        c._llm_extract_batch = self._llm('/a5', calls, exc_factory)
+
+        stats = c.run()
+
+        assert 'error' not in stats
+        assert sorted(r['url'][-2:] for r in c.written) == ['a0', 'a1', 'a2', 'a3', 'a4', 'a6', 'a7']
+        rows = _pending_lines(tmp_path)
+        assert [(r['url'][-2:], r['_solo_failures']) for r in rows] == [('a5', 1)]
+
+    def test_blocked_item_is_sent_alone_then_parked(self, pending_env, tmp_path, monkeypatch):
+        monkeypatch.setattr(news_events, 'LLM_BATCH_SIZE', 15)
+        per_round = []
+        for n in range(5):
+            # RSS 一直掛著被擋的那一則，另外每輪都有新的一則
+            c = pending_env(_feed(1, prefix='x') + _feed(1, prefix=f'n{n}'))
+            calls = []
+            c._llm_extract_batch = self._llm('/x0', calls)
+            stats = c.run()
+            assert 'error' not in stats
+            assert [r['url'][-3:] for r in c.written] == [f'n{n}0']
+            per_round.append(calls)
+
+        blocked = [any(u.endswith('/x0') for call in calls for u in call) for calls in per_round]
+        assert blocked == [True, True, True, False, False]
+        assert all(len(call) == 1 for call in per_round[1])  # 第二輪起單獨送，不再拖累同批
+        assert [r['_solo_failures'] for r in _pending_lines(tmp_path)] == [3]
+
+    def test_round_with_only_a_blocked_item_is_not_an_error(self, pending_env):
+        c = pending_env(_feed(1))
+        c._llm_extract_batch = self._llm('/a0', [])
+        assert 'error' not in c.run()
+        assert c.written == []
+
+    @pytest.mark.parametrize('exc_factory', [
+        lambda: TestOpenRouter403._plain_403(), lambda: requests.ReadTimeout('slow'),
+        lambda: RuntimeError('boom'),
+    ])
+    def test_non_content_failure_is_not_split(self, gazetteer, monkeypatch, exc_factory):
+        monkeypatch.setattr(news_events, 'LLM_BATCH_SIZE', 15)
+        collector = NewsEventsCollector.__new__(NewsEventsCollector)
+        items = _feed(4)
+        collector._llm_extract_batch = Mock(side_effect=exc_factory())
+        with pytest.raises(NewsAnnotationError, match='batch failed'):
+            collector._annotate_items(items, gazetteer)
+        assert collector._llm_extract_batch.call_count == 1
+        assert all(news_events.SOLO_FAILURES_KEY not in it for it in items)
+
+    def test_split_calls_are_bounded(self, gazetteer, monkeypatch):
+        monkeypatch.setattr(news_events, 'LLM_BATCH_SIZE', 15)
+        monkeypatch.setattr(news_events, 'LLM_BATCH_SLEEP', 0)
+        monkeypatch.setattr(news_events, 'LLM_SPLIT_CALLS_MAX', 10)
+        collector = NewsEventsCollector.__new__(NewsEventsCollector)
+        collector._llm_extract_batch = Mock(side_effect=lambda b, g: (_ for _ in ()).throw(_inspection_error()))
+        with pytest.raises(NewsAnnotationError):
+            collector._annotate_items(_feed(30), gazetteer)
+        assert collector._llm_extract_batch.call_count <= 2 + 10
+
+    def test_single_object_response_is_accepted(self):
+        assert NewsEventsCollector._parse_llm_json(json.dumps(_annotation())) == [_annotation()]
+        assert NewsEventsCollector._parse_llm_json(json.dumps({'results': [_annotation()]})) == [_annotation()]
+
+
+class TestOpenRouter403:
+
+    @staticmethod
+    def _plain_403():
+        err = requests.HTTPError('403')
+        err.response = SimpleNamespace(status_code=403, json=lambda: {'error': {'code': 403, 'message': 'Key limit exceeded'}})
+        return err
+
+    def test_key_problem_is_not_content_failure(self):
+        assert news_events._is_content_failure(self._plain_403()) is False
+        assert news_events._is_content_failure(_inspection_error()) is True

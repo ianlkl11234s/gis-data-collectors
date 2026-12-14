@@ -330,6 +330,29 @@ CATEGORY_ENUM = ('accident', 'crime', 'disaster', 'traffic', 'health', 'policy',
 # 通過 annotation 的項目標記；collect() 只寫有標記的項目（失敗批次留到下一輪重送）
 ANNOTATED_KEY = '_annotated'
 
+# 供應商會審查輸出內容：一批裡有一則不能回答，整批就 403 或輸出中斷。
+# 失敗批次對切重送，單獨送仍失敗的記次數，滿 SOLO_FAILURE_LIMIT 次就擱置到過期。
+SOLO_FAILURES_KEY = '_solo_failures'
+SOLO_FAILURE_LIMIT = 3
+LLM_SPLIT_CALLS_MAX = 60  # 每輪對切重送的呼叫上限，超過的留到下一輪
+
+
+def _is_content_failure(exc: Exception) -> bool:
+    """失敗是否與這批的內容有關（內容審查 403、輸出中斷或不是合法 JSON）。
+    金鑰失效、額度、逾時、5xx 對切也不會好，一律 False。"""
+    if isinstance(exc, requests.HTTPError):
+        response = exc.response
+        if getattr(response, 'status_code', None) != 403:
+            return False
+        try:
+            metadata = response.json()['error']['metadata']
+            return metadata['provider_error_code'] == 'data_inspection_failed'
+        except (ValueError, KeyError, TypeError):
+            return False
+    if isinstance(exc, requests.RequestException):
+        return False
+    return isinstance(exc, ValueError)
+
 
 def _annotation_failure_cause(exc: Exception) -> str:
     """失敗原因摘要：只取例外類別與 HTTP 狀態碼（例外內文可能夾帶回應內容，不進 log／DB）。
@@ -691,7 +714,9 @@ class NewsEventsCollector(BaseCollector):
             raw = raw.split('\n', 1)[1] if '\n' in raw else raw
             raw = raw.rsplit('```', 1)[0]
         parsed = json.loads(raw)
-        if isinstance(parsed, dict):  # 容忍包一層 {"results": [...]}
+        if isinstance(parsed, dict):  # 容忍包一層 {"results": [...]}；只送一則時可能直接回單一物件
+            if 'idx' in parsed:
+                return [parsed]
             for v in parsed.values():
                 if isinstance(v, list):
                     return v
@@ -831,16 +856,26 @@ class NewsEventsCollector(BaseCollector):
         """逐批 annotation。單批異常（API 錯誤、JSON 壞掉、缺 idx、欄位不合法）只跳過該批：
         該批項目不標 ANNOTATED_KEY、不入庫，下一輪去重時仍是新項目會重送。
         全部 batch 都失敗才中止整輪（2026-10-21：積壓 28 批時一批失敗就整輪放棄，卡住 9 小時）。
+        內容造成的失敗對切重送，只留下真正被擋的那幾則（2026-12-14：3 則拖住 60 則，每輪重送都失敗）。
         """
         total_usage = {
             'input': 0, 'output': 0, 'cached': 0, 'batches': 0, 'failed_batches': 0,
             'skipped_items': 0, 'failure_causes': [],
         }
 
-        for start in range(0, len(items), LLM_BATCH_SIZE):
-            batch = items[start:start + LLM_BATCH_SIZE]
-            if start > 0:
+        # 單獨送也失敗過的不再和別人同批
+        solo = [it for it in items if it.get(SOLO_FAILURES_KEY)]
+        rest = [it for it in items if not it.get(SOLO_FAILURES_KEY)]
+        queue = [rest[i:i + LLM_BATCH_SIZE] for i in range(0, len(rest), LLM_BATCH_SIZE)]
+        queue += [[it] for it in solo]
+        split_calls = 0
+        only_solo_rejections = True
+        first = True
+        while queue:
+            batch = queue.pop(0)
+            if not first:
                 time.sleep(LLM_BATCH_SLEEP)
+            first = False
             try:
                 annotations, usage = self._llm_extract_batch(batch, gaz)
                 for k in ('input', 'output', 'cached'):
@@ -850,6 +885,16 @@ class NewsEventsCollector(BaseCollector):
                 for ann in annotations.values():
                     self._validate_annotation(ann)
             except Exception as exc:
+                content_failure = _is_content_failure(exc)
+                if content_failure and len(batch) > 1 and split_calls + 2 <= LLM_SPLIT_CALLS_MAX:
+                    split_calls += 2
+                    mid = len(batch) // 2
+                    queue[:0] = [batch[:mid], batch[mid:]]
+                    continue
+                if content_failure and len(batch) == 1:
+                    batch[0][SOLO_FAILURES_KEY] = (batch[0].get(SOLO_FAILURES_KEY) or 0) + 1
+                else:
+                    only_solo_rejections = False
                 total_usage['failed_batches'] += 1
                 total_usage['skipped_items'] += len(batch)
                 total_usage['failure_causes'].append(_annotation_failure_cause(exc))
@@ -895,7 +940,7 @@ class NewsEventsCollector(BaseCollector):
                 raw_event = ann.get('is_event')
                 it['is_event'] = bool(raw_event) if isinstance(raw_event, bool) else None
 
-        if total_usage['failed_batches'] and not total_usage['batches']:
+        if total_usage['failed_batches'] and not total_usage['batches'] and not only_solo_rejections:
             causes = '; '.join(sorted(set(total_usage['failure_causes'])))
             raise NewsAnnotationError(
                 f"LLM annotation batch failed (all {total_usage['failed_batches']} batches, "
@@ -978,6 +1023,8 @@ class NewsEventsCollector(BaseCollector):
             seen.add(key)
             row = {k: it.get(k) for k in self.PENDING_FIELDS}
             row[self.PENDING_SINCE_KEY] = it.get(self.PENDING_SINCE_KEY) or now_iso
+            if it.get(SOLO_FAILURES_KEY):
+                row[SOLO_FAILURES_KEY] = it[SOLO_FAILURES_KEY]
             rows.append(row)
         if len(rows) > cap:
             rows.sort(key=lambda r: r[self.PENDING_SINCE_KEY], reverse=True)
@@ -1027,9 +1074,15 @@ class NewsEventsCollector(BaseCollector):
         replay_cap = max(0, int(getattr(config, 'NEWS_EVENTS_PENDING_REPLAY_MAX', 300)))
         # 舊的先補標；超過每輪上限的原封留在暫存區，避免一輪跑太久
         pending.sort(key=lambda it: it[self.PENDING_SINCE_KEY])
-        replay, carry = pending[:replay_cap], pending[replay_cap:]
+        # 擱置的不再重送，但要留在暫存區到過期：RSS 還掛著同一則時才不會又當成新的
+        parked = [it for it in pending if (it.get(SOLO_FAILURES_KEY) or 0) >= SOLO_FAILURE_LIMIT]
+        active = [it for it in pending if (it.get(SOLO_FAILURES_KEY) or 0) < SOLO_FAILURE_LIMIT]
+        replay, carry = active[:replay_cap], active[replay_cap:] + parked
         if pending:
-            print(f"   待標註暫存區 {len(pending)} 則，本輪補標 {len(replay)} 則")
+            print(
+                f"   待標註暫存區 {len(pending)} 則，本輪補標 {len(replay)} 則"
+                f"（內容被擋、已擱置 {len(parked)} 則）"
+            )
 
         fresh, dedup_stats = self._dedup(replay + all_items, exclude=carry)
         print(
@@ -1125,6 +1178,7 @@ class NewsEventsCollector(BaseCollector):
             'llm_batches': usage['batches'],
             'llm_failed_batches': usage['failed_batches'],
             'llm_skipped_items': usage.get('skipped_items', 0),
+            'llm_parked_items': len(parked),
             'llm_tokens_input': usage['input'],
             'llm_tokens_cached': usage['cached'],
             'llm_tokens_output': usage['output'],
