@@ -111,7 +111,9 @@ def test_orphan_lookup_failure_falls_back_to_warn():
 def test_archive_expected_lag_reads_cross_layer_map(monkeypatch):
     """archive_lag_days／expected_daily 以 cross_layer_map 為單一來源（VM 收集器不在 registry）。"""
     task = _task()
-    assert task._archive_expected_lag("road_excavation") == (4, None)
+    assert task._archive_expected_lag("fire119") == (3, None)
+    # VM 收集器、內容有變才歸檔（expected_daily: false）→ 不檢查
+    assert task._archive_expected_lag("road_excavation") == (None, "非每日歸檔（cross_layer_map）")
     assert task._archive_expected_lag("freeway_tdcs") == (8, None)
     assert task._archive_expected_lag("freeway_tdcs_m06a") == (8, None)
     # 事件型、無新警報不存檔（registry 內，走 _ARCHIVE_IDLE_EVENT_DRIVEN；本機啟用才會走到）
