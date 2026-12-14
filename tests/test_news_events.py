@@ -888,3 +888,53 @@ class TestOpenRouter403:
     def test_key_problem_is_not_content_failure(self):
         assert news_events._is_content_failure(self._plain_403()) is False
         assert news_events._is_content_failure(_inspection_error()) is True
+
+
+class TestContentRejectionFallback:
+    """單則被內容審查擋下時改送備援模型（只在走 OpenRouter 時）。"""
+
+    @pytest.fixture(autouse=True)
+    def _openrouter(self, monkeypatch):
+        monkeypatch.setattr(config, 'NEWS_EVENTS_LLM_PROVIDER', 'openrouter')
+        monkeypatch.setattr(config, 'NEWS_EVENTS_OPENROUTER_FALLBACK_MODEL', 'google/test')
+
+    @staticmethod
+    def _llm(calls, fallback_exc=None):
+        def call(batch, _gaz, model=None):
+            calls.append((len(batch), model))
+            if model and fallback_exc:
+                raise fallback_exc
+            if not model and any(it['url'].endswith('/a5') for it in batch):
+                raise _inspection_error()
+            return {i: _annotation(i) for i in range(len(batch))}, _usage()
+        return Mock(side_effect=call)
+
+    def test_blocked_item_is_annotated_by_fallback(self, pending_env, tmp_path, monkeypatch):
+        monkeypatch.setattr(news_events, 'LLM_BATCH_SIZE', 15)
+        c = pending_env(_feed(8))
+        calls = []
+        c._llm_extract_batch = self._llm(calls)
+        assert 'error' not in c.run()
+        assert len(c.written) == 8 and _pending_lines(tmp_path) == []
+        assert [x for x in calls if x[1]] == [(1, 'google/test')]  # 只有那一則送備援
+
+    @pytest.mark.parametrize('exc,expected', [
+        (requests.ReadTimeout('slow'), [1, 1, 1, 1]),
+        (_inspection_error(), [1, 2, 3, 3]),
+    ])
+    def test_only_content_rejection_counts_toward_parking(self, pending_env, tmp_path, exc, expected):
+        seen = []
+        for n in range(4):
+            c = pending_env([_feed(6)[5]] + _feed(1, prefix=f'n{n}'))
+            c._llm_extract_batch = self._llm([], fallback_exc=exc)
+            assert 'error' not in c.run()
+            seen.append(_pending_lines(tmp_path)[0]['_solo_failures'])
+        assert seen == expected
+
+    def test_empty_setting_disables_fallback(self, pending_env, monkeypatch):
+        monkeypatch.setattr(config, 'NEWS_EVENTS_OPENROUTER_FALLBACK_MODEL', '')
+        c = pending_env([_feed(6)[5]])
+        calls = []
+        c._llm_extract_batch = self._llm(calls)
+        c.run()
+        assert calls == [(1, None)]

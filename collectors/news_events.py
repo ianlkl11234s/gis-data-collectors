@@ -741,8 +741,11 @@ class NewsEventsCollector(BaseCollector):
                     raise
             time.sleep(OPENROUTER_RETRY_DELAYS[attempt])
 
-    def _llm_extract_batch(self, batch: list[dict], gaz: TownshipGazetteer) -> tuple[dict, dict]:
-        """單一 batch（<=20 則）→ {idx: annotation}，回傳 (annotations, usage)"""
+    def _llm_extract_batch(
+        self, batch: list[dict], gaz: TownshipGazetteer, model: Optional[str] = None,
+    ) -> tuple[dict, dict]:
+        """單一 batch（<=20 則）→ {idx: annotation}，回傳 (annotations, usage)。
+        model：只對 OpenRouter 有效，覆寫預設模型（內容審查備援用）。"""
         lines = []
         for i, it in enumerate(batch):
             payload = {'idx': i, 'title': it['title'], 'summary': it['summary']}
@@ -782,7 +785,9 @@ class NewsEventsCollector(BaseCollector):
                     'Content-Type': 'application/json',
                 },
                 json={
-                    'model': getattr(config, 'NEWS_EVENTS_OPENROUTER_MODEL', 'qwen/qwen3.7-flash'),
+                    'model': model or getattr(
+                        config, 'NEWS_EVENTS_OPENROUTER_MODEL', 'qwen/qwen3.7-flash'
+                    ),
                     'temperature': 0.1,
                     'max_tokens': max(
                         1, int(getattr(config, 'NEWS_EVENTS_OPENROUTER_MAX_TOKENS', 4096))
@@ -852,6 +857,25 @@ class NewsEventsCollector(BaseCollector):
                 "LLM annotation object invalid; refusing to write this run"
             )
 
+    def _extract_validated(
+        self, batch: list[dict], gaz: TownshipGazetteer, total_usage: dict, **kwargs,
+    ) -> dict:
+        """呼叫 LLM、累計 token，並確認每一則都有合法標註；不合格就拋例外。"""
+        annotations, usage = self._llm_extract_batch(batch, gaz, **kwargs)
+        for k in ('input', 'output', 'cached'):
+            total_usage[k] += usage[k]
+        if set(annotations) != set(range(len(batch))):
+            raise NewsAnnotationError("LLM annotation batch incomplete")
+        for ann in annotations.values():
+            self._validate_annotation(ann)
+        return annotations
+
+    def _fallback_model(self) -> str:
+        """內容審查擋下的單則要改送的模型；沒設定或不是走 OpenRouter 時回空字串。"""
+        if self._llm_provider() != 'openrouter':
+            return ''
+        return getattr(config, 'NEWS_EVENTS_OPENROUTER_FALLBACK_MODEL', '') or ''
+
     def _annotate_items(self, items: list[dict], gaz: TownshipGazetteer) -> dict:
         """逐批 annotation。單批異常（API 錯誤、JSON 壞掉、缺 idx、欄位不合法）只跳過該批：
         該批項目不標 ANNOTATED_KEY、不入庫，下一輪去重時仍是新項目會重送。
@@ -860,7 +884,7 @@ class NewsEventsCollector(BaseCollector):
         """
         total_usage = {
             'input': 0, 'output': 0, 'cached': 0, 'batches': 0, 'failed_batches': 0,
-            'skipped_items': 0, 'failure_causes': [],
+            'skipped_items': 0, 'failure_causes': [], 'fallback_items': 0,
         }
 
         # 單獨送也失敗過的不再和別人同批
@@ -877,13 +901,7 @@ class NewsEventsCollector(BaseCollector):
                 time.sleep(LLM_BATCH_SLEEP)
             first = False
             try:
-                annotations, usage = self._llm_extract_batch(batch, gaz)
-                for k in ('input', 'output', 'cached'):
-                    total_usage[k] += usage[k]
-                if set(annotations) != set(range(len(batch))):
-                    raise NewsAnnotationError("LLM annotation batch incomplete")
-                for ann in annotations.values():
-                    self._validate_annotation(ann)
+                annotations = self._extract_validated(batch, gaz, total_usage)
             except Exception as exc:
                 content_failure = _is_content_failure(exc)
                 if content_failure and len(batch) > 1 and split_calls + 2 <= LLM_SPLIT_CALLS_MAX:
@@ -891,14 +909,30 @@ class NewsEventsCollector(BaseCollector):
                     mid = len(batch) // 2
                     queue[:0] = [batch[:mid], batch[mid:]]
                     continue
+                annotations = None
                 if content_failure and len(batch) == 1:
-                    batch[0][SOLO_FAILURES_KEY] = (batch[0].get(SOLO_FAILURES_KEY) or 0) + 1
+                    failures = (batch[0].get(SOLO_FAILURES_KEY) or 0) + 1
+                    fallback_model = self._fallback_model()
+                    if fallback_model:
+                        try:
+                            annotations = self._extract_validated(
+                                batch, gaz, total_usage, model=fallback_model
+                            )
+                            total_usage['fallback_items'] += 1
+                        except Exception as fallback_exc:
+                            exc = fallback_exc
+                            if not (_is_content_failure(exc) or isinstance(exc, NewsAnnotationError)):
+                                # 備援暫時連不上（逾時、額度、5xx）不算這則的錯：下輪仍單獨送，但不會因此被擱置
+                                failures = max(1, failures - 1)
+                    if annotations is None:
+                        batch[0][SOLO_FAILURES_KEY] = failures
                 else:
                     only_solo_rejections = False
-                total_usage['failed_batches'] += 1
-                total_usage['skipped_items'] += len(batch)
-                total_usage['failure_causes'].append(_annotation_failure_cause(exc))
-                continue
+                if annotations is None:
+                    total_usage['failed_batches'] += 1
+                    total_usage['skipped_items'] += len(batch)
+                    total_usage['failure_causes'].append(_annotation_failure_cause(exc))
+                    continue
             total_usage['batches'] += 1
 
             for i, it in enumerate(batch):
@@ -1135,7 +1169,8 @@ class NewsEventsCollector(BaseCollector):
                 cost_text = f" | 約 ${cost:.5f} USD/輪"
             print(
                 f"   LLM ({llm_provider}/{llm_model}): "
-                f"{usage['batches']} batch (失敗 {usage['failed_batches']}) | "
+                f"{usage['batches']} batch (失敗 {usage['failed_batches']}，"
+                f"備援模型標註 {usage['fallback_items']} 則) | "
                 f"tokens in {usage['input']} (cached {usage['cached']}) / out {usage['output']}"
                 f"{cost_text}"
             )
@@ -1179,6 +1214,7 @@ class NewsEventsCollector(BaseCollector):
             'llm_failed_batches': usage['failed_batches'],
             'llm_skipped_items': usage.get('skipped_items', 0),
             'llm_parked_items': len(parked),
+            'llm_fallback_items': usage.get('fallback_items', 0),
             'llm_tokens_input': usage['input'],
             'llm_tokens_cached': usage['cached'],
             'llm_tokens_output': usage['output'],
