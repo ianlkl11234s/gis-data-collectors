@@ -347,10 +347,17 @@ def run_round(args, now: datetime | None = None, session=None, sleep=time.sleep,
     state_dir = Path(args.state_dir or cfg("STATE_DIR"))
     data_dir = Path(args.data_dir or cfg("DATA_DIR"))
     disabled = {x.strip() for x in cfg("ROAD_EXCAVATION_DISABLED").split(",") if x.strip()}
+    runner = _load_json(state_dir / "runner.json", {})
+    units_state = _load_json(state_dir / "units.json", {})
+    health = _load_json(state_dir / "source_health.json", {})
+    if args.dry_run and not args.state_dir:
+        # 試跑：讀正式狀態當起點，但狀態／快照一律寫到隔離目錄，不推進正式排程（否則下一輪正式跑會以為單位都剛抓過）
+        base = Path(args.out) if args.out else Path(tempfile.mkdtemp(prefix="road_excavation_dry_"))
+        if not args.out:
+            args.out = str(base)
+        state_dir = base / "state"
+        state_dir.mkdir(parents=True, exist_ok=True)
     runner_path, units_path, health_path = state_dir / "runner.json", state_dir / "units.json", state_dir / "source_health.json"
-    runner = _load_json(runner_path, {})
-    units_state = _load_json(units_path, {})
-    health = _load_json(health_path, {})
 
     # 1) 略過時段與記憶體門檻
     if not (args.all or args.only) and in_windows(now, cfg("SKIP_WINDOWS")):
@@ -361,6 +368,8 @@ def run_round(args, now: datetime | None = None, session=None, sleep=time.sleep,
     if avail is not None and avail < min_mb:
         log.warning(f"記憶體不足（MemAvailable={avail} MB < {min_mb}），跳過本輪")
         record_runner_event(health, now, "mem_skip")
+        alerts, warnings = evaluate_health(health, units_state, now, disabled)  # 否則記憶體壓力期間健康檔維持上次綠燈
+        health.update(alerts=alerts, warnings=warnings)
         health["updated_at"] = now.isoformat(timespec="seconds")
         _save_json(health_path, health)
         return 0
@@ -434,7 +443,9 @@ def run_round(args, now: datetime | None = None, session=None, sleep=time.sleep,
                 sleep(gap)
             # 公路局：先 HEAD，Last-Modified 沒變就不下載（仍算成功：伺服器確認過沒變）
             lm_head = None
-            if meta.get("head") and session is not None and not args.all and us.get("last_modified"):
+            # 跨日（台北日期）不走 HEAD 捷徑：upcoming／permitted 狀態與過期濾除都依今日，檔案沒變也要重算
+            same_day = str(us.get("last_ok_at") or "")[:10] == today
+            if meta.get("head") and session is not None and not args.all and us.get("last_modified") and same_day:
                 lm_head = head_last_modified(session, meta["urls"][0], (10, 15))
                 if lm_head and lm_head == us.get("last_modified") and us.get("last_ok_at"):
                     info["skipped_head"] = True
@@ -513,6 +524,7 @@ def run_round(args, now: datetime | None = None, session=None, sleep=time.sleep,
                     if lo is not None and (now - lo) > timedelta(days=STALE_CLOSE_DAYS) and not us.get("stale_closed"):
                         n = S.close_stale_unit(conn, unit, lo)
                         us["stale_closed"] = True
+                        us.pop("last_modified", None)  # 恢復後不可走 HEAD 捷徑，要重新下載把現行列開回來
                         log.error(f"{unit}: 連續失敗超過 {STALE_CLOSE_DAYS} 天，已關閉 {n} 個開著的列（last_seen＝{lo}）")
                 except Exception as e2:  # noqa: BLE001
                     log.warning(f"{unit}: source_status 更新失敗 {type(e2).__name__}: {str(e2)[:120]}")
@@ -622,12 +634,13 @@ def dry_check() -> int:
         with conn.cursor() as cur:
             cur.execute("SELECT to_regclass('live.road_excavation_spans') IS NOT NULL, "
                         "to_regclass('live.road_excavation_source_status') IS NOT NULL")
-            print("tables exist (spans, source_status):", cur.fetchone())
+            exists = cur.fetchone()
+            print("tables exist (spans, source_status):", exists)
         conn.close()
     except Exception as e:  # noqa: BLE001
         print("DB 連線失敗:", type(e).__name__, str(e)[:120])
         return 1
-    return 1 if missing else 0
+    return 1 if missing or not all(exists) else 0
 
 
 def main(argv=None) -> int:
