@@ -215,6 +215,7 @@ class Client:
                             status, headers = r.status, dict(r.headers)
                             if dest is None:
                                 body = r.read()
+                                _check_length(r, len(body))
                                 self.bytes += len(body)
                             else:
                                 self.bytes += _stream_to(r, dest, compress)
@@ -240,6 +241,21 @@ class Client:
             self.sleep(RETRY_SLEEP_S)
 
 
+def _check_length(resp, n: int) -> None:
+    """伺服器宣告 Content-Length 但中途斷線時，urllib 的 read() 可能直接回 EOF 而不丟 IncompleteRead；
+    收到的位元組數對不上就丟錯，讓呼叫端走重試／失敗流程，不把截斷檔當成功。"""
+    try:
+        expected = int((getattr(resp, "headers", None) or {}).get("Content-Length"))
+    except (TypeError, ValueError):
+        return
+    if n != expected:
+        raise IncompleteDownload(f"IncompleteRead: 收到 {n} bytes，Content-Length 宣告 {expected}")
+
+
+class IncompleteDownload(Exception):
+    pass
+
+
 def _stream_to(resp, dest: Path, compress: str) -> int:
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -259,6 +275,7 @@ def _stream_to(resp, dest: Path, compress: str) -> int:
             finally:
                 if w is not raw:
                     w.close()
+        _check_length(resp, n)   # 截斷檔不可升格成正式檔
         tmp.replace(dest)
     finally:
         tmp.unlink(missing_ok=True)

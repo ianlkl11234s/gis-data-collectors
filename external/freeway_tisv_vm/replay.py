@@ -344,8 +344,11 @@ def network_warnings(r2, bucket, prefix, built: list, remote_net, pairs_fc=None)
 
 
 def _needs_congestion(d: dict, lengths) -> bool:
-    """欄位沒有（舊 R2 index、或只有舊版不分 cross 的欄位）、或上次長度讀不到（km_h 為 None）而這次讀得到 → 要補。"""
-    return "congested_pair_slots_cross" not in d or (d.get("congested_km_h") is None and lengths is not None)
+    """欄位沒有（舊 R2 index、或只有舊版不分 cross 的欄位）、或上次長度讀不到（km_h 為 None）而這次讀得到、
+    或上次有門架對缺線形長度（congested_slots_no_length > 0）而這次路網檔讀得到 → 要補（路網重建後補上長度的日子才會被修正）。"""
+    if "congested_pair_slots_cross" not in d or lengths is None:
+        return "congested_pair_slots_cross" not in d
+    return d.get("congested_km_h") is None or (d.get("congested_slots_no_length") or 0) > 0
 
 
 def enrich_congestion(idx: dict, built: list, lengths, r2, bucket: str, prefix: str) -> list:
