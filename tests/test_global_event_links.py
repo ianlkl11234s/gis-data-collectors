@@ -413,3 +413,49 @@ def test_flag_on_real_step_embeds_links_and_writes(monkeypatch, collector):
     assert Writer.chunks[0][0]["model"] == gl.EMBEDDING_MODEL
     assert collector.semantic_links_state_path.exists()
     assert list(collector.semantic_links_outbox_path.rglob("*.json"))  # waits for S3
+
+
+# ─────────────────────────────── review 2026-12-01（#250）
+
+
+class _Crash(BaseException):
+    """模擬行程在外部請求中途被殺（不會被 except Exception 接住）。"""
+
+
+def test_new_candidates_are_persisted_before_embedding_requests(tmp_path):
+    fakes = Fakes()
+
+    def die(texts):
+        raise _Crash()
+
+    fakes.embed = die
+    with pytest.raises(_Crash):
+        run_round(tmp_path, [record(1), record(2)], fakes)
+    state = gl.load_state(tmp_path / "state.npz", gl.EMBEDDING_MODEL)
+    assert {n["candidate_id"] for n in state["pending_embed"]} == {cid(1), cid(2)}
+    # 重啟後下一輪（上游不再重送）仍會補嵌入
+    fakes2 = Fakes()
+    summary = run_round(tmp_path, [], fakes2)
+    assert summary["embedded"] == 2 and summary["new_links"] == 1
+
+
+def test_pending_link_cap_applies_after_delivery_not_before(tmp_path):
+    fakes = Fakes()
+    n = 318  # 318*317/2 = 50,403 > MAX_PENDING_LINKS
+    records = [record(i, hours=i / 1000) for i in range(1, n + 1)]
+    summary = run_round(tmp_path, records, fakes)
+    assert summary["new_links"] == n * (n - 1) // 2 > gl.MAX_PENDING_LINKS
+    sent = {(x["a"], x["b"]) for chunk in fakes.write_calls for x in chunk}
+    assert len(sent) == summary["new_links"]
+    assert summary["pending_links"] == 0 and summary["db_error"] is None
+
+
+def test_pending_link_cap_still_bounds_backlog_when_db_is_down(tmp_path):
+    fakes = Fakes()
+    fakes.fail_write = True
+    n = 318
+    records = [record(i, hours=i / 1000) for i in range(1, n + 1)]
+    summary = run_round(tmp_path, records, fakes)
+    assert summary["db_error"] and summary["pending_links"] == gl.MAX_PENDING_LINKS
+    state = gl.load_state(tmp_path / "state.npz", gl.EMBEDDING_MODEL)
+    assert len(state["pending_links"]) == gl.MAX_PENDING_LINKS

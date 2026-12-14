@@ -405,7 +405,7 @@ def run_semantic_links(
     summary: dict[str, Any] = {"status": "ok", "model": model, "pruned": pruned}
 
     queued = {n.get("candidate_id") for n in state["pending_embed"]}
-    ineligible = stale = already = 0
+    ineligible = stale = already = newly_queued = 0
     for record in records or []:
         node = link_node(record)
         if node is None:
@@ -419,6 +419,11 @@ def run_semantic_links(
             continue
         state["pending_embed"].append(node)
         queued.add(node["candidate_id"])
+        newly_queued += 1
+    # 上游已推進 checkpoint、不會重送這些候選：外部請求（embedding／S3）之前先落地佇列，
+    # 中途重啟或例外才有東西可重試。
+    if newly_queued:
+        save_state(state_path, state, now)
     summary.update({"ineligible": ineligible, "already_known": already, "too_old": stale})
 
     # Newest first, so an outage backlog never delays the current hour.
@@ -459,7 +464,8 @@ def run_semantic_links(
     if new_links:
         merged = {(link["a"], link["b"]): link for link in state["pending_links"]}
         merged.update({(link["a"], link["b"]): link for link in new_links})
-        state["pending_links"] = list(merged.values())[-MAX_PENDING_LINKS:]
+        # 不在這裡截斷：上限只用來限制「送不出去的積壓」，要等嘗試送出之後才套用。
+        state["pending_links"] = list(merged.values())
     summary.update(
         {
             "embedded": len(embedded),
@@ -525,6 +531,13 @@ def run_semantic_links(
             for key in counts:
                 counts[key] += int((result or {}).get(key) or 0)
         state["pending_links"] = pending[sent:]
+    # 送出之後才限制剩下的積壓（DB 故障時的記憶體／state 上限）。
+    if len(state["pending_links"]) > MAX_PENDING_LINKS:
+        dropped = len(state["pending_links"]) - MAX_PENDING_LINKS
+        logger.error("global_events semantic-links dropped %d undeliverable pending links (cap %d)",
+                     dropped, MAX_PENDING_LINKS)
+        state["pending_links"] = state["pending_links"][-MAX_PENDING_LINKS:]
+    if pending:
         save_state(state_path, state, now)
     summary.update(
         {

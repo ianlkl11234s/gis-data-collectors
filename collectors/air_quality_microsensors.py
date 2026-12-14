@@ -37,6 +37,8 @@ from datetime import datetime, timezone, timedelta
 from typing import Optional
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 import config
 from collectors.base import BaseCollector
@@ -68,6 +70,17 @@ class AirQualityMicroSensorCollector(BaseCollector):
         self._session.headers.update({
             "User-Agent": "GIS-DataCollectors/1.0 (air-quality-microsensors)",
         })
+        # 暫時性錯誤（連線／讀取逾時、429／5xx）有限次退避重試；最後仍失敗時
+        # raise_for_status 照常丟例外，本輪標失敗。子類別（taichung_microsensors）沿用。
+        adapter = HTTPAdapter(max_retries=Retry(
+            total=2, connect=2, read=2, backoff_factor=1.0,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=frozenset(("GET",)),
+            respect_retry_after_header=False,  # 不讓上游 Retry-After 把單輪睡太久
+            raise_on_status=False,
+        ))
+        self._session.mount("https://", adapter)
+        self._session.mount("http://", adapter)
 
     def _fetch_lass(self) -> list[dict]:
         resp = self._session.get(LASS_URL, timeout=config.REQUEST_TIMEOUT)
