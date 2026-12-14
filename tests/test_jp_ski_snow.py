@@ -226,3 +226,61 @@ def test_export_script_roundtrip(tmp_path):
     out = m.export(src, built="2026-12-04")
     assert out["count"] == 1 and out["resorts"][0]["min_elev_m"] == 100.0 and out["resorts"][0]["max_elev_m"] is None
     assert len(out["source_sha256"]) == 64
+
+
+class _FakeR2:
+    def __init__(self, files=None):
+        self.files, self.puts = dict(files or {}), []
+
+    def get_json(self, key):
+        return self.files.get(key)
+
+    def put_json(self, key, payload, cache):
+        self.files[key] = payload
+        self.puts.append(key)
+
+
+class _FakeS3Out:
+    bucket = "b"
+
+    def __init__(self, existing=()):
+        self.objs = {k: b"orig" for k in existing}
+        self.s3 = self
+
+    def head(self, key):
+        return {} if key in self.objs else None
+
+    def put_object(self, Bucket, Key, Body, **kw):
+        self.objs[Key] = Body
+
+
+def test_run_station_failure_still_publishes_grid_only(monkeypatch):
+    def boom():
+        raise RuntimeError("timeout")
+    monkeypatch.setattr(j, "fetch_stations", boom)
+    r2, s3 = _FakeR2(), _FakeS3Out()
+    summ = j.run(NOW, s3=s3, r2=r2, grid=np.zeros((1536, 2048), np.uint8), grid_time=NOW)
+    assert summ["status"] == "partial" and "RuntimeError" in summ["station_error"]
+    assert j.KEY_LATEST in r2.files
+
+
+def test_run_both_inputs_missing_aborts(monkeypatch):
+    def boom():
+        raise RuntimeError("timeout")
+    monkeypatch.setattr(j, "fetch_stations", boom)
+    with pytest.raises(RuntimeError):
+        j.run(NOW, s3=FakeS3({}), r2=_FakeR2())
+
+
+def test_run_same_day_rerun_keeps_s3_daily_immutable(monkeypatch):
+    monkeypatch.setattr(j, "fetch_stations", lambda: ({}, None, []))
+    ymd = f"{NOW.astimezone(j.JST):%Y%m%d}"
+    dkey = j.KEY_DAILY.format(ymd=ymd)
+    # S3 已有當日檔 → 不覆寫
+    s3 = _FakeS3Out(existing=[dkey])
+    j.run(NOW, s3=s3, r2=_FakeR2({dkey: {"generated_at": "orig"}}), grid=np.zeros((1536, 2048), np.uint8), grid_time=NOW)
+    assert s3.objs[dkey] == b"orig"
+    # S3 缺當日檔、R2 有 → 補的是 R2 原始內容，不是最新觀測
+    s3 = _FakeS3Out()
+    j.run(NOW, s3=s3, r2=_FakeR2({dkey: {"generated_at": "orig"}}), grid=np.zeros((1536, 2048), np.uint8), grid_time=NOW)
+    assert b'"orig"' in s3.objs[dkey]
