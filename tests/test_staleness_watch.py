@@ -370,17 +370,38 @@ def test_moved_collector_failure_entry_is_dropped(sent):
         alerting.collector_failed("power_taipower", "timeout", interval_minutes=10,
                                   now=NOW + timedelta(minutes=10 * i))
     assert alerting.load_state()["entries"]["collector:power_taipower"]["state"] == "alerting"
-    # 還在本機執行（running 裡有）→ 不動
-    alerting.update_staleness([], now=NOW + timedelta(days=2), running={"power_taipower"})
+    # 本機仍應執行（expected 裡有，含啟用但初始化失敗者）→ 不動
+    alerting.update_staleness([], now=NOW + timedelta(days=2), expected={"power_taipower"})
     assert "collector:power_taipower" in alerting.load_state()["entries"]
     # 不在本機、但 24 小時內還在回報失敗 → 不動
-    alerting.update_staleness([], now=NOW + timedelta(hours=3), running={"bus"})
+    alerting.update_staleness([], now=NOW + timedelta(hours=3), expected={"bus"})
     assert "collector:power_taipower" in alerting.load_state()["entries"]
-    # 沒給 running（舊呼叫方式）→ 不動
+    # 沒給 expected（舊呼叫方式）→ 不動
     alerting.update_staleness([], now=NOW + timedelta(days=2))
     assert "collector:power_taipower" in alerting.load_state()["entries"]
     # 不在本機、超過 24 小時沒再回報 → 收掉，不發訊息
-    alerting.update_staleness([], now=NOW + timedelta(days=2), running={"bus"})
+    alerting.update_staleness([], now=NOW + timedelta(days=2), expected={"bus"})
     assert "collector:power_taipower" not in alerting.load_state()["entries"]
     assert sent == []
     assert not alerting.snapshot(NOW + timedelta(days=2))["active"]
+
+
+def test_enabled_collector_with_init_failure_keeps_failure_entry(monkeypatch, sent):
+    """啟用但缺 key／建構失敗而沒啟動的收集器仍是持續中的故障：不可因「沒在跑」被收掉（Codex PR #270）。"""
+    from tasks.staleness_watch import StalenessWatch
+    from collectors.registry import COLLECTOR_REGISTRY
+    entry = next(e for e in COLLECTOR_REGISTRY if e.config_prefix == "WEATHER")
+    name = entry.cls.name
+    for i in range(10):
+        alerting.collector_failed(name, "init failed", interval_minutes=10,
+                                  now=NOW + timedelta(minutes=10 * i))
+    monkeypatch.setattr(alerting.config, "WEATHER_ENABLED", True, raising=False)
+    watch = StalenessWatch([])  # 啟用但沒建出實例 → collectors 為空
+    assert name in watch._expected_names()
+    alerting.update_staleness([], now=NOW + timedelta(days=3), expected=watch._expected_names())
+    assert f"collector:{name}" in alerting.load_state()["entries"]
+    # 明確停用 → 才收掉
+    monkeypatch.setattr(alerting.config, "WEATHER_ENABLED", False, raising=False)
+    assert name not in watch._expected_names()
+    alerting.update_staleness([], now=NOW + timedelta(days=3), expected=watch._expected_names())
+    assert f"collector:{name}" not in alerting.load_state()["entries"]
