@@ -184,7 +184,14 @@ def test_cwa_collect_idle_has_no_data_key():
     assert out["status"] == "no_active_storm" and out["storm_count"] == 0
 
 
-def test_cwa_collect_active_and_http_error():
+def test_cwa_collect_active_and_http_error(monkeypatch):
+    # collect() 用現在時間濾掉 60 天前的觀測點；樣本是固定日期，時鐘要跟著固定，否則滿 60 天就會紅
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz) if tz else NOW.replace(tzinfo=None)
+
+    monkeypatch.setattr(cwa_typhoon, "datetime", FrozenDatetime)
     out = _cwa_collector(CWA).collect()
     assert out["status"] == "ok" and len(out["data"]) == 24 and "_collector_error" not in out
 
