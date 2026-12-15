@@ -31,6 +31,20 @@ _KEY_PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _ASSET_TYPE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 class RootCutoverUncertain(RuntimeError):
     """The root may have changed but its safe restoration could not be verified."""
 
@@ -608,7 +622,7 @@ def publish_staged_release(
     except Exception as exc:
         # Reader-visible cutover has already succeeded.  Do not report the
         # release as failed or roll it back because an audit sidecar failed.
-        ledger_warning = str(exc)
+        ledger_warning = redact_secrets(exc)
 
     release_names = sorted(
         child.name for child in releases_dir.iterdir()
@@ -624,7 +638,7 @@ def publish_staged_release(
         except Exception as exc:
             # Cleanup is after cutover and fail-closed: retain an unexpected
             # old release rather than broad-delete operator or diagnostic data.
-            prune_warnings.append({"release_id": name, "error": str(exc)})
+            prune_warnings.append({"release_id": name, "error": redact_secrets(exc)})
     return {
         "manifest": str((root / "manifest.json").resolve()),
         "release": str(release_dir),

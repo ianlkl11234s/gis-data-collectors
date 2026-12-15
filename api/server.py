@@ -5,6 +5,7 @@ API Server
 支援本地資料與 S3 歸檔資料的讀取。
 """
 
+from utils.redact import redact_secrets
 import gc
 import hmac
 import os
@@ -192,7 +193,7 @@ def create_app():
                 if writer is not None:
                     db_info = writer.health_snapshot()
             except Exception as e:
-                db_info = {'error': str(e)}
+                db_info = {'error': redact_secrets(e)}
 
         healthy = loop_alive
         return jsonify({
@@ -765,7 +766,7 @@ def create_app():
         except Exception as e:
             return jsonify({
                 'error': 'Failed to get archive status',
-                'message': str(e)
+                'message': redact_secrets(e)
             }), 500
 
     return app

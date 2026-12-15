@@ -349,7 +349,7 @@ class BackupSupabaseTask:
                     table_name=table,
                     severity="warn",
                     code="upload_failed",
-                    message=str(exc),
+                    message=redact_secrets(exc),
                 )
 
         flushed = self._flush_audit()
@@ -639,7 +639,7 @@ class BackupSupabaseTask:
                     table_name=table,
                     severity="warn",
                     code="upload_failed",
-                    message=str(exc),
+                    message=redact_secrets(exc),
                     details={"target_date": str(target_date)},
                 )
 
@@ -1425,7 +1425,7 @@ class BackupSupabaseTask:
                     table_name=table,
                     severity="critical",
                     code="upload_failed",
-                    message=str(exc)[:500],
+                    message=redact_secrets(exc)[:500],
                 )
 
         self._flush_audit()

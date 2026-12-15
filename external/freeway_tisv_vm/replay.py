@@ -44,6 +44,20 @@ ALL = V - 1
 CONGESTED_BELOW_KMH = 40     # 「塞」＝全部車種車速 < 40 km/h（用打包後的整數車速判斷，和前端看到的值一致）
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 def congestion_summary(speed_all, pairs, info) -> dict:
     """每日塞車量（與 analytics build.congestion_summary 同一公式，契約見 frontend-contract.md）。
 
@@ -302,9 +316,9 @@ def r2_get_json(r2, bucket: str, key: str):
     except ClientError as e:
         if e.response["Error"]["Code"] in ("NoSuchKey", "404", "NotFound"):
             return None
-        raise IndexUnavailable(f"{key}: {e}") from e
+        raise IndexUnavailable(f"{key}: {redact_secrets(e)}") from e
     except Exception as e:  # noqa: BLE001
-        raise IndexUnavailable(f"{key}: {e}") from e
+        raise IndexUnavailable(f"{key}: {redact_secrets(e)}") from e
 
 
 def _put_immutable(r2, bucket, key, body, ctype) -> bool:
@@ -323,7 +337,7 @@ def read_pairs_fc(r2, bucket, prefix, remote_net):
     try:
         fc = r2_get_json(r2, bucket, prefix + path)
     except IndexUnavailable as e:
-        return None, f"路網 pairs 檔讀取失敗：{e}"
+        return None, f"路網 pairs 檔讀取失敗：{redact_secrets(e)}"
     if fc is None:
         return None, f"路網 pairs 檔不存在：{path}"
     return fc, None
@@ -371,7 +385,7 @@ def enrich_congestion(idx: dict, built: list, lengths, r2, bucket: str, prefix: 
                 pairs = meta["pairs"]
             d.update(congestion_summary(sp, pairs, lengths))
         except Exception as e:  # noqa: BLE001
-            warns.append(f"{d['date']} 塞車量欄位算不出來（沿用原值）：{e}")
+            warns.append(f"{d['date']} 塞車量欄位算不出來（沿用原值）：{redact_secrets(e)}")
     return warns
 
 

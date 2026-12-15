@@ -79,6 +79,20 @@ DEFAULT_BATCH_SIZE = 2000
 CONTENT_TYPE_ARROW = 'application/vnd.apache.arrow.file'
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 @dataclass(frozen=True)
 class Dataset:
     """一個 dataset 的匯出契約：來源表、鏡像 RPC 的欄位、keyset 分頁鍵、輸出格式。"""
@@ -430,8 +444,8 @@ def export_range(datasets: Sequence[str] | None = None,
                     entry = export_one(conn, s3, bucket, ds, day,
                                        out_dir, batch_size, dry_run)
                 except Exception as e:
-                    logger.error(f"FAILED dataset={name} date={day.isoformat()}: {e}")
-                    failures.append(f"{name}/{day.isoformat()}: {e}")
+                    logger.error(f"FAILED dataset={name} date={day.isoformat()}: {redact_secrets(e)}")
+                    failures.append(f"{name}/{day.isoformat()}: {redact_secrets(e)}")
                     continue
                 entries.append(entry)
                 ok += 1
@@ -441,8 +455,8 @@ def export_range(datasets: Sequence[str] | None = None,
                 try:
                     update_manifest(s3, bucket, ds, entries)
                 except Exception as e:
-                    logger.error(f"FAILED manifest dataset={name}: {e}")
-                    failures.append(f"{name}/manifest: {e}")
+                    logger.error(f"FAILED manifest dataset={name}: {redact_secrets(e)}")
+                    failures.append(f"{name}/manifest: {redact_secrets(e)}")
     finally:
         conn.close()
 

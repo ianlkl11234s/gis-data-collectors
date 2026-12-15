@@ -376,6 +376,20 @@ ARCHIVE_TARGETS: list[dict] = [
 _NON_COLLECTOR_DIRS = {"buffer", "state", ".archive-receipts", "weather_raw"}
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 def app_retention_days(app: str, default: int) -> int:
     env_file = Path(f"/opt/{app}/.env")
     try:
@@ -475,7 +489,7 @@ def status_file_checks(targets: list[dict], now: datetime | None = None) -> tupl
         try:
             status = json.loads(Path(path).read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
-            alerts.append(f"{name} 狀態檔讀取失敗：{exc}")
+            alerts.append(f"{name} 狀態檔讀取失敗：{redact_secrets(exc)}")
             continue
         age_min = (now.timestamp() - Path(path).stat().st_mtime) / 60
         stale = t.get("status_stale_min", 15)
@@ -638,7 +652,7 @@ def analyze_log(log_path: str, success_pattern: str, run_pattern: str | None = N
                 count = next((g for g in sm.groups() if g is not None), None)
                 last_count = int(count) if count is not None and count.isdigit() else None
     except Exception as exc:
-        return {"error": f"log parse failed: {exc}"}
+        return {"error": f"log parse failed: {redact_secrets(exc)}"}
 
     return {
         "runs_24h": runs,
@@ -673,7 +687,7 @@ def check_outbound(host: str, path: str = "/", timeout: int = 10) -> dict:
         s.close()
     except Exception as exc:
         out["tcp_ms"] = None
-        out["error"] = f"tcp: {exc}"
+        out["error"] = f"tcp: {redact_secrets(exc)}"
         return out
     try:
         req = urllib.request.Request(f"https://{host}{path}", method="HEAD",
@@ -684,7 +698,7 @@ def check_outbound(host: str, path: str = "/", timeout: int = 10) -> dict:
         out["http_status"] = e.code  # 4xx/5xx 也算有回應
     except Exception as exc:
         out["http_status"] = None
-        out["error"] = f"http: {exc}"
+        out["error"] = f"http: {redact_secrets(exc)}"
     return out
 
 

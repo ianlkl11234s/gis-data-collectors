@@ -52,10 +52,10 @@ APP_DIR = Path(__file__).parent
 
 # VM 部署時 vm_buffer.py 跟本檔放同目錄；repo 內直接跑則 fallback 到 external/vm_common/
 try:
-    from vm_buffer import connect_with_retry, flush_pending, has_pending, redact_secrets, save_batch
+    from vm_buffer import connect_with_retry, flush_pending, has_pending, save_batch
 except ImportError:
     sys.path.insert(0, str(APP_DIR.parent / "vm_common"))
-    from vm_buffer import connect_with_retry, flush_pending, has_pending, redact_secrets, save_batch
+    from vm_buffer import connect_with_retry, flush_pending, has_pending, save_batch
 
 load_dotenv(APP_DIR / ".env")
 
@@ -90,6 +90,20 @@ DATASETS = [
 ]
 CDC_CSV_BASE = "https://od.cdc.gov.tw/eic"
 
+
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
 
 def iso_week_monday(iso_year: int, iso_week: int) -> date:
     """ISO 年週的週一（純日期算術，不因週 53 不存在而失敗）；與 gis-platform 544 的 SQL 公式一致。"""

@@ -8,6 +8,7 @@ five-minute window partial and all canonical values NULL/unknown.
 """
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import fcntl
 import gzip
 import hashlib
@@ -382,7 +383,7 @@ class RipeRisLiveWorker:
                 try:
                     self._connect_and_consume()
                 except Exception as exc:
-                    self.stats.last_error = str(exc)[:300]
+                    self.stats.last_error = redact_secrets(exc)[:300]
                     self.stats.reconnects += 1
                     self._mark_gap(type(exc).__name__)
                     self._connected = False

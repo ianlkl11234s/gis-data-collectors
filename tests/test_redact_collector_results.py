@@ -115,3 +115,53 @@ def test_vm_buffer_fallback_when_utils_missing(monkeypatch):
     spec.loader.exec_module(mod)
     for exc in ERRORS:
         assert SECRET not in mod.redact_secrets(exc)
+
+
+# ── 第二輪：workers／external 單檔 VM 收集器 ──
+
+def test_ripe_ris_worker_last_error_redacted():
+    import threading
+    from workers.ripe_ris_live import RipeRisLiveWorker, WorkerStats
+    w = RipeRisLiveWorker.__new__(RipeRisLiveWorker)
+    w.stats = WorkerStats()
+    w.stop_event = threading.Event()
+    w.spool = None
+    w._lock_file = None
+    w.prepare = lambda: None
+    w._mark_gap = lambda reason: None
+
+    def boom():
+        w.stop_event.set()
+        raise requests.ConnectionError(f'wss failed {URL}')
+
+    w._connect_and_consume = boom
+    w.run()
+    assert w.stats.last_error and SECRET not in w.stats.last_error
+
+
+def _load_external(name, rel):
+    path = Path(__file__).parent.parent / 'external' / rel
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.path.insert(0, str(path.parent))
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.path.remove(str(path.parent))
+    return mod
+
+
+@pytest.mark.parametrize('exc', ERRORS)
+def test_vm_collector_inline_redact_without_utils(monkeypatch, exc):
+    """VM 單檔部署（沒有 utils/、沒有 vm_buffer）：immigration collector 自備保守版也要遮。"""
+    monkeypatch.setitem(sys.modules, 'utils.redact', None)
+    monkeypatch.setitem(sys.modules, 'vm_buffer', None)
+    monkeypatch.setenv('SUPABASE_DB_URL', 'postgresql://u:p@localhost/x')
+    mod = _load_external('imm_collect_t', 'immigration_apis_airport_vm/immigration_apis_airport_collect.py')
+    assert SECRET not in mod.redact_secrets(exc)
+
+
+def test_health_report_error_fields_redacted(monkeypatch):
+    monkeypatch.setitem(sys.modules, 'utils.redact', None)
+    mod = _load_external('health_report_t', '_shared/health_report.py')
+    assert SECRET not in mod.redact_secrets(ERRORS[0])

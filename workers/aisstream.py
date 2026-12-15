@@ -13,6 +13,7 @@ gzip NDJSON 永久歸檔到 S3；S3 object 不設定 expiry / delete marker / TT
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import gzip
 import hashlib
 import json
@@ -440,7 +441,7 @@ class AISStreamWorker:
                     self._connect_and_consume()
                     delay = 1.0
                 except Exception as exc:
-                    self.stats.last_error = str(exc)[:500]
+                    self.stats.last_error = redact_secrets(exc)[:500]
                     logger.warning("AISStream connection failed: %s", exc)
                     self.stats.reconnects += 1
                     self._write_health("reconnecting")
@@ -499,7 +500,7 @@ class AISStreamWorker:
                 try:
                     self.spool.append(event, received_at)
                 except OSError as exc:
-                    self.stats.last_error = f"spool: {exc}"
+                    self.stats.last_error = f"spool: {redact_secrets(exc)}"
                     logger.error("AISStream spool write failed: %s", exc)
                 if self.spool.exceeds_limit():
                     self.stats.last_error = "local AISStream spool exceeds AISSTREAM_SPOOL_MAX_MB"
@@ -588,7 +589,7 @@ class AISStreamWorker:
         except Exception as exc:
             alerting.mark_db_result(False)
             self.stats.db_errors += 1
-            self.stats.last_error = f"db: {exc}"
+            self.stats.last_error = f"db: {redact_secrets(exc)}"
             logger.warning("AISStream DB batch failed; raw events remain archived: %s", exc)
         self._last_db_flush = time.monotonic()
 
@@ -782,7 +783,7 @@ class AISStreamWorker:
                          Json({"sha256": manifest["sha256"], "head_verified": True, "manifest_key": manifest["object_key"].removesuffix(".jsonl.gz") + ".manifest.json"})))
                 db.commit()
         except Exception as exc:
-            raise RuntimeError(f"AISStream archive manifest DB write failed: {exc}") from exc
+            raise RuntimeError(f"AISStream archive manifest DB write failed: {redact_secrets(exc)}") from exc
         self.stats.s3_archives += 1
         self.stats.last_s3_success_at = _utc_now().isoformat()
 

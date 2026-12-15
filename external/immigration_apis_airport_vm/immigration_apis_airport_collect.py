@@ -75,6 +75,20 @@ HEADERS = {
 }
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 def _int(v) -> Optional[int]:
     try: return int(str(v).strip().replace(",", ""))
     except (TypeError, ValueError): return None
@@ -104,7 +118,7 @@ def fetch_all(now: datetime) -> tuple[list[dict], dict, list[str]]:
             rows = fetch_one(code)
         except requests.RequestException as e:
             failed.append(code)
-            logging.warning(f"[{code}] 抓取失敗: {e}")
+            logging.warning(f"[{code}] 抓取失敗: {redact_secrets(e)}")
             continue
 
         before = len(records)
@@ -181,7 +195,7 @@ def report_heartbeat(success: bool, records: int = 0, error: str | None = None) 
                 )
             conn.commit()
     except Exception as exc:
-        logging.warning(f"heartbeat 失敗（不影響主流程）: {exc}")
+        logging.warning(f"heartbeat 失敗（不影響主流程）: {redact_secrets(exc)}")
 
 
 # ────────────────────────────────────────────────────────────────────
@@ -215,8 +229,8 @@ def main() -> int:
         report_heartbeat(success=True, records=n, error=err)
         return 0
     except Exception as exc:
-        log.error(f"FAILED: {exc}", exc_info=True)
-        report_heartbeat(success=False, records=0, error=str(exc)[:500])
+        log.error(f"FAILED: {redact_secrets(exc)}", exc_info=True)
+        report_heartbeat(success=False, records=0, error=redact_secrets(exc)[:500])
         return 1
 
 
