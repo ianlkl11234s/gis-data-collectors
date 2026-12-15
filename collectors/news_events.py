@@ -924,6 +924,7 @@ class NewsEventsCollector(BaseCollector):
                             if not (_is_content_failure(exc) or isinstance(exc, NewsAnnotationError)):
                                 # 備援暫時連不上（逾時、額度、5xx）不算這則的錯：下輪仍單獨送，但不會因此被擱置
                                 failures = max(1, failures - 1)
+                                only_solo_rejections = False  # 非內容失敗：整輪全無成果時仍要走失敗／heartbeat
                     if annotations is None:
                         batch[0][SOLO_FAILURES_KEY] = failures
                 else:
