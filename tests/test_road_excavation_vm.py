@@ -403,6 +403,57 @@ def test_suspicious_zero_rows_is_a_failure(tmp_path):
     assert u["fail_streak"] == 1 and "可疑的 0 筆" in u["last_error"] and u["last_rows"] == 1990
 
 
+def _drop_round(tmp_path, monkeypatch, prev_rows, rows, now=NOW, streak=None):
+    """假造「上一輪 prev_rows 筆、本輪 rows 筆」跑一輪，回傳 txg 的狀態。"""
+    st = tmp_path / "state"
+    st.mkdir(exist_ok=True)
+    us = {"last_rows": prev_rows, "last_ok_at": (now - timedelta(hours=1)).isoformat()}
+    if streak is not None:
+        us["suspect_streak"] = streak
+    (st / "units.json").write_text(json.dumps({"txg": us}))
+    monkeypatch.setattr(RE, "parse_unit", lambda unit, fps, today, stats: iter(
+        [{"segment_id": f"s{i}", "content_hash": f"h{i}"} for i in range(rows)]))
+    dl = lambda url, kind: dict(fp=io.BytesIO(b"[]"), last_modified=None, bytes=2)  # noqa: E731
+    C.run_round(args(only="txg", state_dir=st, out=tmp_path / "o", data_dir=tmp_path / "d"), now=now, downloader=dl,
+                sleep=lambda s: None, meminfo=lambda: 2048)
+    return json.loads((st / "units.json").read_text())["txg"]
+
+
+@pytest.mark.parametrize("prev,now_n,suspicious", [(27, 3, True), (52, 1, True), (10, 8, False), (10, 3, False),
+                                                   (9, 1, False), (5, 0, False), (100, 29, True), (100, 30, False)])
+def test_is_suspicious_drop(prev, now_n, suspicious):
+    assert C.is_suspicious_drop(prev, now_n) is suspicious
+
+
+def test_sudden_drop_is_failure_and_keeps_previous(tmp_path, monkeypatch):
+    u = _drop_round(tmp_path, monkeypatch, 27, 3)
+    assert u["fail_streak"] == 1 and "筆數驟降" in u["last_error"] and u["last_rows"] == 27 and u["suspect_streak"] == 1
+
+
+def test_normal_decrease_is_accepted(tmp_path, monkeypatch):
+    u = _drop_round(tmp_path, monkeypatch, 10, 8)
+    assert u["fail_streak"] == 0 and u["last_rows"] == 8 and "suspect_streak" not in u
+
+
+def test_zero_rows_still_uses_old_rule(tmp_path, monkeypatch):
+    # 上一輪 5 筆 → 0 筆：低於 N，原有規則（min_prev_rows）也不擋；新規則不插手，照常接受
+    u = _drop_round(tmp_path, monkeypatch, 5, 0)
+    assert u["fail_streak"] == 0 and u["last_rows"] == 0 and "suspect_streak" not in u
+
+
+def test_low_count_accepted_after_k_consecutive_rounds(tmp_path, monkeypatch):
+    monkeypatch.setenv("ROAD_EXCAVATION_DROP_ACCEPT_AFTER", "3")
+    u = _drop_round(tmp_path, monkeypatch, 52, 1, streak=1)  # 第 2 次：仍沿用
+    assert u["fail_streak"] == 1 and u["suspect_streak"] == 2 and u["last_rows"] == 52
+    u = _drop_round(tmp_path, monkeypatch, 52, 1, streak=2)  # 第 3 次：接受
+    assert u["fail_streak"] == 0 and u["last_rows"] == 1 and "suspect_streak" not in u
+
+
+def test_recovery_resets_suspect_streak(tmp_path, monkeypatch):
+    u = _drop_round(tmp_path, monkeypatch, 52, 50, streak=4)
+    assert u["fail_streak"] == 0 and u["last_rows"] == 50 and "suspect_streak" not in u
+
+
 def test_memory_gate_skips_round(tmp_path, caplog):
     st = tmp_path / "state"
     dl = make_downloader()

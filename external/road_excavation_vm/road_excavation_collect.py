@@ -59,6 +59,11 @@ DEFAULTS = dict(
     # 略過時段（台北時間）：moa 00:53 起最長 55 分鐘（到 01:48）、03:00–03:37 各收集器歸檔
     SKIP_WINDOWS="00:50-01:50,03:00-03:40",
     ROAD_EXCAVATION_DISABLED="",
+    # 筆數驟降判斷：本輪 < 上一輪 × DROP_PCT% 且上一輪 ≥ DROP_MIN_PREV_ROWS 筆 → 可疑，沿用上一份、不關案。
+    # 連續 DROP_ACCEPT_AFTER 次可疑（含本次）就視為真的大量結案，接受新筆數。
+    ROAD_EXCAVATION_DROP_PCT="30",
+    ROAD_EXCAVATION_DROP_MIN_PREV_ROWS="10",
+    ROAD_EXCAVATION_DROP_ACCEPT_AFTER="6",
 )
 DEGRADE_AFTER = 3
 RECOVER_AFTER = 24
@@ -164,6 +169,13 @@ def is_due(unit: str, now: datetime, ustate: dict, level: int) -> bool:
 
 def backoff_minutes(fail_streak: int) -> int:
     return min(BACKOFF_BASE_MIN * (2 ** max(0, fail_streak - 1)), BACKOFF_MAX_MIN)
+
+
+def is_suspicious_drop(prev_rows: int, rows: int) -> bool:
+    """筆數相對上一輪驟降（非 0 筆；0 筆走既有的 min_prev_rows 規則）。"""
+    if rows <= 0 or prev_rows < int(cfg("ROAD_EXCAVATION_DROP_MIN_PREV_ROWS")):
+        return False
+    return rows * 100 < prev_rows * int(cfg("ROAD_EXCAVATION_DROP_PCT"))
 
 
 # ── 抓取 ──────────────────────────────────────────────────────────────
@@ -484,6 +496,13 @@ def run_round(args, now: datetime | None = None, session=None, sleep=time.sleep,
             spans = list(RE.parse_unit(unit, fps, today, stats))
             if not spans and int(us.get("last_rows") or 0) >= int(meta.get("min_prev_rows") or 10 ** 9):
                 raise FetchError(f"可疑的 0 筆（上一輪 {us.get('last_rows')} 筆）：沿用上一份、不關閉")
+            prev_rows = int(us.get("last_rows") or 0)
+            if is_suspicious_drop(prev_rows, len(spans)):
+                streak_low = int(us.get("suspect_streak") or 0) + 1
+                if streak_low < int(cfg("ROAD_EXCAVATION_DROP_ACCEPT_AFTER")):
+                    us["suspect_streak"] = streak_low
+                    raise FetchError(f"可疑的筆數驟降（上一輪 {prev_rows} 筆 → {len(spans)} 筆，第 {streak_low} 次）：沿用上一份、不關閉")
+                log.warning(f"{unit}: 筆數驟降 {prev_rows}→{len(spans)} 連續 {streak_low} 次，視為真實結案，接受")
             info["rows"] = len(spans)
             info["stats"] = dict(stats)
             snap_hash = _set_hash(spans)
@@ -509,6 +528,7 @@ def run_round(args, now: datetime | None = None, session=None, sleep=time.sleep,
             us.pop("next_try_at", None)
             us.pop("first_fail_at", None)
             us.pop("last_error", None)
+            us.pop("suspect_streak", None)
             log.info(f"{unit}: rows={len(spans)} " + (f"db={info.get('db')} " if conn is not None else "")
                      + f"stats={dict(stats)}")
         except Exception as e:  # noqa: BLE001
