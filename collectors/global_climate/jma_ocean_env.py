@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import gzip
 import io
 import json
@@ -416,7 +417,7 @@ class JmaOceanEnvCollector(BaseCollector):
                 raise ValueError(f"header 日期 {hdr} ≠ 檔名 {day}")
         except Exception as e:  # noqa: BLE001
             print(f"[{self.name}] ✗ {p.name} {day} 解析失敗：{e}（原檔仍冷存）")
-            grid, stats, hdr = None, {"parse_error": str(e)}, None
+            grid, stats, hdr = None, {"parse_error": redact_secrets(e)}, None
         if stats.get("unknown"):
             print(f"[{self.name}] ⚠ {p.name} {day} 無法解析的值 {stats['unknown']} 格 → 設為缺測，不歸 0")
         raw_sha = sp.sha256_bytes(body)
@@ -826,7 +827,7 @@ class JmaOceanEnvCollector(BaseCollector):
                 elif name == "kosa_fcst":
                     per[name] = self.collect_kosa(now)
             except Exception as e:  # noqa: BLE001
-                failures[name] = str(e)
+                failures[name] = redact_secrets(e)
                 print(f"[{self.name}] ✗ {name}: {e}")
         rows: list[dict] = []
         commit: dict[str, dict] = {}

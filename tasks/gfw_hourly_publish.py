@@ -9,6 +9,7 @@ is cut over.
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import fcntl
 import hashlib
 import json
@@ -1477,7 +1478,7 @@ def prune_expired_failed_spools(
             candidate.rmdir()
             pruned.append(candidate.name)
         except Exception as exc:
-            warnings.append({"spool": candidate.name, "error": str(exc)})
+            warnings.append({"spool": candidate.name, "error": redact_secrets(exc)})
     return {"pruned": pruned, "warnings": warnings}
 
 

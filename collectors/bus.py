@@ -139,7 +139,7 @@ class BusCollector(BaseCollector):
                     result = future.result(timeout=config.REQUEST_TIMEOUT + 10)
                 except Exception as e:
                     logger.error(f"[bus] {city} future 異常: {e}")
-                    city_stats[city] = {'error': f'future exception: {e}'}
+                    city_stats[city] = {'error': f'future exception: {redact_secrets(e)}'}
                     continue
 
                 if result['error']:

@@ -30,6 +30,7 @@ run() 的回傳值帶 db_connected／s3_ready 與各機器人統計，
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import gzip
 import json
 import os
@@ -1528,28 +1529,28 @@ class BackupSupabaseTask:
             results["static"] = self.run_static_snapshot()
         except Exception as exc:
             print(f"\n✗ [Robot A] 未預期例外: {exc}")
-            results["static"] = {"error": str(exc)}
+            results["static"] = {"error": redact_secrets(exc)}
 
         # ── Robot B ──────────────────────────────
         try:
             results["realtime"] = self.run_realtime_snapshot()
         except Exception as exc:
             print(f"\n✗ [Robot B] 未預期例外: {exc}")
-            results["realtime"] = {"error": str(exc)}
+            results["realtime"] = {"error": redact_secrets(exc)}
 
         # ── Robot C ──────────────────────────────
         try:
             results["reconcile"] = self.run_reconcile()
         except Exception as exc:
             print(f"\n✗ [Robot C] 未預期例外: {exc}")
-            results["reconcile"] = {"error": str(exc)}
+            results["reconcile"] = {"error": redact_secrets(exc)}
 
         # ── Robot D（auth 帳號對照）─────────────────
         try:
             results["auth"] = self.run_auth_snapshot()
         except Exception as exc:
             print(f"\n✗ [Robot D] 未預期例外: {exc}")
-            results["auth"] = {"error": str(exc)}
+            results["auth"] = {"error": redact_secrets(exc)}
 
         # ── 最終摘要 ─────────────────────────────
         print(f"\n{'=' * 60}")

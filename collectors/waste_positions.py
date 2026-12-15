@@ -19,6 +19,7 @@ Quiet hours：垃圾車收運時段為早班 06-12 / 午班 12-18 / 晚班 18-24
    history 表會同一時段被雙 INSERT。詳見 docs/EXTERNAL_COLLECTORS.md。
 """
 
+from utils.redact import redact_secrets
 import csv
 import io
 import time as _time
@@ -279,7 +280,7 @@ class WastePositionsCollector(BaseCollector):
                 city_stats[city] = {'name': city_name, 'error': err}
                 print(f"   ✗ {city_name}: {err}")
             except Exception as e:
-                err = str(e)[:200]
+                err = redact_secrets(e)[:200]
                 city_stats[city] = {'name': city_name, 'error': err}
                 print(f"   ✗ {city_name}: {err}")
 

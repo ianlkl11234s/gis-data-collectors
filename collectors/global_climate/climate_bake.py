@@ -17,6 +17,7 @@ PNG 編碼（風場 / 海流）：R=u、G=v、B=0、A=255 valid / 0 無效；min
 """
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import json
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -699,7 +700,7 @@ class ClimateBakeCollector(BaseCollector):
                     baked.append(fn(tmp))
                     print(f"[climate_bake] ✓ {label}")
                 except Exception as e:
-                    failed.append({"dataset": label, "error": str(e)})
+                    failed.append({"dataset": label, "error": redact_secrets(e)})
                     print(f"[climate_bake] ✗ {label}: {e}")
 
             # 多幀時間軸（frames）：風場 + 海流 + 沙塵 → frames/manifest.json
@@ -708,7 +709,7 @@ class ClimateBakeCollector(BaseCollector):
                 frame_counts = self._bake_frames(tmp)
                 print(f"[climate_bake] ✓ frames {frame_counts}")
             except Exception as e:
-                failed.append({"dataset": "frames", "error": str(e)})
+                failed.append({"dataset": "frames", "error": redact_secrets(e)})
                 print(f"[climate_bake] ✗ frames: {e}")
 
         # 全失敗才算這輪失敗（讓 base.run 記 error）；部分成功照常回報

@@ -26,6 +26,7 @@ CDC 公衛週報收集器（類流感 / 登革熱 / 腸病毒）
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import csv
 import io
 from datetime import date, datetime, timedelta
@@ -246,7 +247,7 @@ class CdcPublicHealthWeeklyCollector(BaseCollector):
             try:
                 recs = self._fetch_one(ds, cutoff)
             except Exception as e:  # noqa: BLE001 — 任何失敗都要標 error，不可變 0
-                msg = f"{type(e).__name__}: {str(e)[:200]}"
+                msg = f"{type(e).__name__}: {redact_secrets(e)[:200]}"
                 print(f"[{self.name}] ✗ {code} ({ds['filename']}) 失敗: {msg}")
                 dataset_stats[code] = f"error: {msg}"
                 errors[code] = msg

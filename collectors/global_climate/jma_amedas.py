@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -248,8 +249,8 @@ class JmaAmedasCollector(BaseCollector):
                 out["daily_parquet"] = daily
         except Exception as e:  # noqa: BLE001 — 本輪資料照寫，日結下輪重試；但要讓告警看得到
             print(f"[{self.name}] ✗ 每日 Parquet 失敗（下輪重試）: {e}")
-            out["daily_parquet_error"] = str(e)
-            out["_collector_error"] = f"jma_amedas daily parquet: {e}"
+            out["daily_parquet_error"] = redact_secrets(e)
+            out["_collector_error"] = f"jma_amedas daily parquet: {redact_secrets(e)}"
         return out
 
     # ───────── 每日 Parquet（JST 日結）─────────

@@ -31,6 +31,7 @@ DB：frame／daily 列先存 product state 的 pending，DB 寫入成功（requi
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import dataclasses
 import shutil
 import threading
@@ -1092,7 +1093,7 @@ class JmaRasterCollector(BaseCollector):
             try:
                 per[product.name] = self.fetch_product(product, now, budget)
             except Exception as e:  # noqa: BLE001
-                failures[product.name] = str(e)
+                failures[product.name] = redact_secrets(e)
                 print(f"[{self.name}] ✗ {product.name}: {e}")
         backlog = {}
         try:
@@ -1105,7 +1106,7 @@ class JmaRasterCollector(BaseCollector):
             try:
                 per[product.name].update(self.finish_product(product, now))
             except Exception as e:  # noqa: BLE001
-                failures[product.name] = str(e)
+                failures[product.name] = redact_secrets(e)
                 print(f"[{self.name}] ✗ {product.name} 收尾: {e}")
         rows: list[dict] = []
         commit: dict[str, dict] = {}

@@ -31,6 +31,7 @@
 """
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import argparse
 import hashlib
 import json
@@ -174,7 +175,7 @@ def prune_r2(r2, today: date, keep: int, *, dry_run: bool = False) -> dict:
             r2.s3.delete_object(Bucket=r2.bucket, Key=key)
             out['deleted'].append(key)
         except Exception as e:
-            out['failures'].append(f"刪除 {key}: {e}")
+            out['failures'].append(f"刪除 {key}: {redact_secrets(e)}")
             logger.exception("[global_event_months] 刪除 %s 失敗", key)
     return out
 
@@ -303,7 +304,7 @@ def run(months: list[str] | None = None, *, force: bool = False, upload: bool = 
                 except Exception:
                     pass
                 stats['failed'] += 1
-                stats['failures'].append(f"{month}: {e}")
+                stats['failures'].append(f"{month}: {redact_secrets(e)}")
                 logger.exception("[global_event_months] %s 失敗", month)
     finally:
         if own_conn and conn is not None:
@@ -312,7 +313,7 @@ def run(months: list[str] | None = None, *, force: bool = False, upload: bool = 
         try:
             pr = prune_r2(r2, today, keep, dry_run=dry_run)
         except Exception as e:  # 列清單失敗也要告警，不影響已產好的檔
-            pr = {'targets': [], 'deleted': [], 'failures': [f"列出 R2 月檔失敗: {e}"]}
+            pr = {'targets': [], 'deleted': [], 'failures': [f"列出 R2 月檔失敗: {redact_secrets(e)}"]}
         stats['prune_targets'], stats['pruned'] = pr['targets'], pr['deleted']
         if pr['failures']:
             stats['failed'] += len(pr['failures'])

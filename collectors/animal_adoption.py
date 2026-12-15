@@ -10,6 +10,7 @@ gis-platform 的 ``live.finalize_animal_adoption_snapshot(run_id)`` 在同一筆
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import hashlib
 import json
 import uuid
@@ -188,7 +189,7 @@ class AnimalAdoptionCollector(BaseCollector):
             response.raise_for_status()
             raw_payload = response.json()
         except (requests.RequestException, ValueError) as exc:
-            return self._failed_result(now, f"http_or_json_error: {exc}")
+            return self._failed_result(now, f"http_or_json_error: {redact_secrets(exc)}")
 
         if not isinstance(raw_payload, list):
             return self._failed_result(now, "incomplete: root is not a JSON array")

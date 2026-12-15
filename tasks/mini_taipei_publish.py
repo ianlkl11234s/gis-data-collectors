@@ -15,6 +15,7 @@ S3 路徑結構:
   {S3_PREFIX}/tra/od_station_progress.json  (手動上傳一次)
 """
 
+from utils.redact import redact_secrets
 import json
 import logging
 from datetime import datetime
@@ -630,7 +631,7 @@ class MiniTaipeiPublishTask:
 
                 except Exception as e:
                     logger.error(f"TRA 轉換失敗: {e}", exc_info=True)
-                    results['tra'] = {'status': 'error', 'error': str(e)}
+                    results['tra'] = {'status': 'error', 'error': redact_secrets(e)}
             else:
                 print("   ⚠️  TRA 原始資料為空")
 
@@ -653,7 +654,7 @@ class MiniTaipeiPublishTask:
                               f"(南下 {meta['southbound']}, 北上 {meta['northbound']})")
                 except Exception as e:
                     logger.error(f"THSR 轉換失敗: {e}", exc_info=True)
-                    results['thsr'] = {'status': 'error', 'error': str(e)}
+                    results['thsr'] = {'status': 'error', 'error': redact_secrets(e)}
             else:
                 print("   ⚠️  THSR 原始資料為空")
 
@@ -663,6 +664,6 @@ class MiniTaipeiPublishTask:
 
         except Exception as e:
             logger.error(f"Mini Taipei 發布任務失敗: {e}", exc_info=True)
-            results['error'] = str(e)
+            results['error'] = redact_secrets(e)
 
         return results

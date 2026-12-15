@@ -272,7 +272,7 @@ class PrecipitationRasterCollector(BaseCollector):
                         f"({sz_kb:.0f} KB){empty_tag}"
                     )
             except Exception as e:
-                err = f"ch={ch}: {e}"
+                err = f"ch={ch}: {redact_secrets(e)}"
                 errors.append(err)
                 print(f"[precipitation_raster]   ✗ {err}")
 

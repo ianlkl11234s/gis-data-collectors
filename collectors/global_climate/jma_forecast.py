@@ -29,6 +29,7 @@ state 鍵：fc|{office}|{short|week}、pr|{府縣首區 code}|{short|week} → r
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -287,7 +288,7 @@ class JmaForecastCollector(BaseCollector):
             rtimes = map_report_times(fetch(self._session, URL_MAP), office_of)
         except JmaFetchError as e:
             rtimes = {}
-            failures["map"] = str(e)
+            failures["map"] = redact_secrets(e)
         for office, blocks in sorted(rtimes.items()):
             todo = [s for s, rdt in blocks.items() if seen.get(f"fc|{office}|{s}") != rdt]
             if not todo:
@@ -295,7 +296,7 @@ class JmaForecastCollector(BaseCollector):
             try:
                 data = fetch(self._session, URL_OFFICE.format(office=office))
             except JmaFetchError as e:
-                failures[f"office:{office}"] = str(e)
+                failures[f"office:{office}"] = redact_secrets(e)
                 continue
             raw[office] = data
             for i, blk in enumerate((data or [])[:2]):
@@ -324,7 +325,7 @@ class JmaForecastCollector(BaseCollector):
             if changed["probability_blocks"]:
                 raw["probability"] = pmap
         except JmaFetchError as e:
-            failures["probability"] = str(e)
+            failures["probability"] = redact_secrets(e)
 
         if "map" in failures and "probability" in failures:
             raise RuntimeError(f"jma_forecast: map 與 probability 皆失敗 {failures}")

@@ -11,6 +11,7 @@ organisations and tone.  Article bodies are never downloaded or persisted.
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import hashlib
 import html
 import io
@@ -2451,7 +2452,7 @@ class GlobalEventsCollector(BaseCollector):
                             "kind": kind,
                             "chunk_size": len(chunk),
                             "candidate_ids": chunk_ids,
-                            "error": str(exc)[:300],
+                            "error": redact_secrets(exc)[:300],
                         }
                     )
                     if len(chunk) > 1:
@@ -2474,7 +2475,7 @@ class GlobalEventsCollector(BaseCollector):
                         "kind": kind,
                         "chunk_size": len(chunk),
                         "candidate_ids": chunk_ids,
-                        "error": str(exc)[:300],
+                        "error": redact_secrets(exc)[:300],
                         "observation": self._stage1_observation or None,
                     }
                 )
@@ -2771,10 +2772,10 @@ class GlobalEventsCollector(BaseCollector):
             except Exception as exc:
                 # Stream-scoped, never shared. A translation-stream outage used
                 # to fail the standard stream's checkpoint with it.
-                stream_errors[stream] = str(exc)[:300]
+                stream_errors[stream] = redact_secrets(exc)[:300]
                 stream_stats[stream] = {
                     "checkpoint_before": checkpoints.get(stream),
-                    "error": str(exc)[:300],
+                    "error": redact_secrets(exc)[:300],
                     "index_sha256": index_snapshot_hashes.get(stream),
                 }
         # Conservative routing: title-level impact and no explicit noise only; coverage is diagnostics.
@@ -2888,7 +2889,7 @@ class GlobalEventsCollector(BaseCollector):
                     batch["payload"]["candidates"], attempts_by_id
                 )
             except Exception as exc:
-                errors.append(f"stage1: {str(exc)[:300]}")
+                errors.append(f"stage1: {redact_secrets(exc)[:300]}")
                 # Never upload an invalid/fake Stage1 artifact. The compact
                 # batch and failed manifest/receipt remain auditable instead.
                 stage1 = None
@@ -3286,7 +3287,7 @@ class GlobalEventsCollector(BaseCollector):
             )
         except Exception as exc:  # noqa: BLE001 - must not fail the candidate round
             logger.exception("global_events semantic links failed")
-            summary = {"status": "error", "error": str(exc)[:300]}
+            summary = {"status": "error", "error": redact_secrets(exc)[:300]}
         summary["usage"] = dict(self._semantic_usage)
         if summary.get("status") != "ok":
             logger.warning(

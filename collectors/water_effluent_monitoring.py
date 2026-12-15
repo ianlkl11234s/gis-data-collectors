@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -145,7 +146,7 @@ class WaterEffluentMonitoringCollector(BaseCollector):
                                    max_pages=MAX_PAGES_PER_DATASET,
                                    timeout=config.REQUEST_TIMEOUT * 2)
             except MoenvFetchError as e:
-                failures[code] = str(e)
+                failures[code] = redact_secrets(e)
                 continue
             parsed = parse_effluent_records(recs, code, county, now)
             per_county[county] = len(parsed)

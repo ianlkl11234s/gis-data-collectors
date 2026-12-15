@@ -31,6 +31,7 @@
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import json
 from datetime import datetime, timezone, timedelta
 from typing import Optional
@@ -342,7 +343,7 @@ class JmaTyphoonCollector(BaseCollector):
             try:
                 forecast = self._fetch_json(URL_JMA_FORECAST.format(tc_id=tc_id))
             except JmaFetchError as e:
-                errors.append(str(e))
+                errors.append(redact_secrets(e))
                 continue
             if not forecast:
                 continue  # 404：颱風檔已撤下
@@ -356,11 +357,11 @@ class JmaTyphoonCollector(BaseCollector):
                 else:
                     specs = parse_jma_specifications(specs_raw)
             except Exception as e:
-                errors.append(f"{tc_id} specifications: {type(e).__name__}: {e}")
+                errors.append(f"{tc_id} specifications: {type(e).__name__}: {redact_secrets(e)}")
             try:
                 all_rows.extend(self._decompose_forecast(tc_id, forecast, now, specs))
             except Exception as e:
-                errors.append(f"{tc_id} forecast: {type(e).__name__}: {e}")
+                errors.append(f"{tc_id} forecast: {type(e).__name__}: {redact_secrets(e)}")
 
         base = {
             "storm_count":   len(storms),
