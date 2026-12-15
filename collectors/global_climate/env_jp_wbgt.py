@@ -29,6 +29,7 @@
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import csv
 import hashlib
 import io
@@ -235,7 +236,7 @@ class EnvJpWbgtCollector(BaseCollector):
             try:
                 st, text, hdr = self._get(url, state["http"])
             except Exception as e:  # noqa: BLE001
-                failures[f"obs:{ym}"] = str(e)
+                failures[f"obs:{ym}"] = redact_secrets(e)
                 continue
             status[f"obs:{ym}"] = st
             if st != "ok":
@@ -243,7 +244,7 @@ class EnvJpWbgtCollector(BaseCollector):
             try:
                 stations, rows = parse_obs_csv(text)
             except ValueError as e:
-                failures[f"obs:{ym}"] = str(e)
+                failures[f"obs:{ym}"] = redact_secrets(e)
                 continue
             first_time = ym not in state["rows"]
             seen = state["rows"].setdefault(ym, {})
@@ -274,7 +275,7 @@ class EnvJpWbgtCollector(BaseCollector):
                     state["fcst_issued"] = issued
                 state["http"][URL_FCST] = hdr
         except Exception as e:  # noqa: BLE001
-            failures["forecast"] = str(e)
+            failures["forecast"] = redact_secrets(e)
 
         # 只留最近兩個月的列 hash
         keep = set(self._obs_months(now_jst)) | {now_jst.strftime("%Y%m")}

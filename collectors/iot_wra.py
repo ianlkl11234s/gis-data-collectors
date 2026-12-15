@@ -25,6 +25,7 @@
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 from datetime import datetime
 from typing import Optional, Iterable
 
@@ -162,7 +163,7 @@ class IotWraCollector(BaseCollector):
                 raw = self._fetch(endpoint)
             except Exception as e:
                 print(f"[iot_wra] {station_type} 擷取失敗：{e}")
-                per_type_counts[station_type] = {"stations": 0, "measurements": 0, "error": str(e)[:100]}
+                per_type_counts[station_type] = {"stations": 0, "measurements": 0, "error": redact_secrets(e)[:100]}
                 continue
 
             s_count = 0

@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import hashlib
 import json
 import uuid
@@ -192,7 +193,7 @@ class _AnimalShelterMonthlyCollector(BaseCollector):
             response.raise_for_status()
             raw_payload = response.json()
         except (requests.RequestException, ValueError) as exc:
-            return self._failed_result(now, f"http_or_json_error: {exc}")
+            return self._failed_result(now, f"http_or_json_error: {redact_secrets(exc)}")
         if not isinstance(raw_payload, list):
             return self._failed_result(now, "incomplete: root is not a JSON array")
         if len(raw_payload) < self.min_rows:

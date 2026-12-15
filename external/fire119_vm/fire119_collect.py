@@ -62,6 +62,20 @@ MAX_DEGRADE_LEVEL = 2    # 間隔最多 ×4
 HEALTH_WINDOW_H = 24
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 def cfg(name: str) -> str:
     return os.environ.get(name, DEFAULTS[name])
 
@@ -168,7 +182,7 @@ def fetch(name: str, session, timeout: float) -> dict:
                     error=None if ok else f"HTTP {r.status_code}")
     except Exception as e:  # noqa: BLE001
         return dict(ok=False, http=None, ms=int((time.monotonic() - t0) * 1000), bytes=0, content=b"",
-                    error=f"{type(e).__name__}: {str(e)[:120]}")
+                    error=f"{type(e).__name__}: {redact_secrets(e)[:120]}")
 
 
 def save_raw(raw_dir: Path, name: str, content: bytes, now: datetime) -> Path:
@@ -294,7 +308,7 @@ def _db_write(payload: dict, last_seen: dict | None, buffer_dir: Path) -> tuple[
         if payload.get("fire119") or payload.get("pbs"):
             stats["written"] = S.write_payload(conn, payload, execute_values)
     except Exception as exc:  # noqa: BLE001
-        log.error(f"DB 寫入失敗: {type(exc).__name__}: {str(exc)[:200]}")
+        log.error(f"DB 寫入失敗: {type(exc).__name__}: {redact_secrets(exc)[:200]}")
         if conn is not None:
             try:
                 conn.rollback()
@@ -309,7 +323,7 @@ def _db_write(payload: dict, last_seen: dict | None, buffer_dir: Path) -> tuple[
         if last_seen:
             stats["last_seen"] = S.write_last_seen(conn, last_seen, execute_json)
     except Exception as exc:  # noqa: BLE001
-        log.warning(f"last_seen 批次更新失敗（下次再推）: {type(exc).__name__}: {str(exc)[:200]}")
+        log.warning(f"last_seen 批次更新失敗（下次再推）: {type(exc).__name__}: {redact_secrets(exc)[:200]}")
         stats["last_seen_error"] = True
         try:
             conn.rollback()
@@ -429,9 +443,9 @@ def run_round(args, now: datetime | None = None, session=None, sleep=time.sleep,
                 save_raw(raw_dir, name, clean, fetched_at)
                 recs = P.parse(name, clean)
             except P.ParseError as e:
-                info["error"] = f"parse: {e}"
+                info["error"] = f"parse: {redact_secrets(e)}"
             except Exception as e:  # noqa: BLE001
-                info["error"] = f"parse: {type(e).__name__}: {str(e)[:120]}"
+                info["error"] = f"parse: {type(e).__name__}: {redact_secrets(e)[:120]}"
         if recs is None:
             record_source(health, name, fetched_at, False, None, info["error"])
             log.warning(f"{name}: 失敗 {info['error']}")

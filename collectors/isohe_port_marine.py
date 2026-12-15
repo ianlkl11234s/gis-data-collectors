@@ -1,6 +1,7 @@
 """ISOHE commercial-port marine sensors.  Disabled on Zeabur; run via Taiwan egress."""
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 from datetime import datetime
 import requests
 
@@ -48,7 +49,7 @@ class IsohePortMarineCollector(BaseCollector):
                     stations.update({s["station_uid"]: s for s in source_stations})
                     readings.extend(source_readings)
                 except Exception as exc:
-                    endpoint_errors[key] = str(exc)
+                    endpoint_errors[key] = redact_secrets(exc)
         if len(endpoint_errors) == len(PORTS) * len(KINDS):
             raise RuntimeError("ISOHE all endpoints failed; verify Taiwan egress before declaring source unavailable")
         return {

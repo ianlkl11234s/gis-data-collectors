@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import argparse
 import csv
 import hashlib
@@ -311,7 +312,7 @@ def run(now: Optional[datetime] = None, *, s3=None, r2=None, dry_out: Optional[P
         try:
             stations, obs, nocoord = fetch_stations()
         except Exception as e:  # noqa: BLE001 測站來源失敗不擋網格：保留失敗資訊，網格也沒有才中止
-            station_error = f"{type(e).__name__}: {str(e)[:120]}"
+            station_error = f"{type(e).__name__}: {redact_secrets(e)[:120]}"
             stations, obs, nocoord = {}, None, []
             print(f"[jp_ski_snow] 測站來源失敗，改只用網格：{station_error}")
         if grid is None and s3 is not None:

@@ -36,6 +36,20 @@ RECEIPT_NAMES = {"tdcs": "freeway_tdcs", "replay": "freeway_gantry_replay", "fre
                  "freeway_cms_replay": "freeway_cms_replay"}
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 def _finish(name: str, ok: bool, detail: str, records: int = 0, source_date: str | None = None, expected_min: int = 1440) -> int:
     if ok:
         logging.info(f"{name}: ok {detail}")
@@ -75,10 +89,10 @@ def cmd_tdcs(c, a) -> int:
                           records=client.n, source_date=T.day_str(now - timedelta(days=1)))
         except T.TooManyErrors as e:
             tdcs.save_state(c, st)
-            rc |= _finish("tdcs", False, f"連續失敗，停手：{e}")
+            rc |= _finish("tdcs", False, f"連續失敗，停手：{redact_secrets(e)}")
         except Exception as e:  # noqa: BLE001
             tdcs.save_state(c, st)
-            rc |= _finish("tdcs", False, f"{type(e).__name__}: {e}")
+            rc |= _finish("tdcs", False, f"{type(e).__name__}: {redact_secrets(e)}")
         tdcs.save_state(c, st)
         if rc == 0:
             rc |= _replay(c, st, now, client, a)
@@ -100,7 +114,7 @@ def _replay(c, st, now, client, a, dry_run=False, init=False) -> int:
             detail += f" warnings={len(s['warnings'])}"
         return _finish("replay", True, detail, records=s["built"], source_date=s["final_through"] and s["final_through"].replace("-", "")[:8])
     except Exception as e:  # noqa: BLE001
-        return _finish("replay", False, f"{type(e).__name__}: {e}")
+        return _finish("replay", False, f"{type(e).__name__}: {redact_secrets(e)}")
 
 
 def cmd_replay(c, a) -> int:
@@ -127,9 +141,9 @@ def _cms(c, st, now, days, init=False, dry_run=False) -> int:
                   f"days_in_index={s['days_in_index']} skipped={len(s['skipped'])}" + (" dry-run" if dry_run else ""))
         return _finish(name, True, detail, records=s["built"], source_date=s["last_date"] and s["last_date"].replace("-", ""))
     except cms_replay.LowMemory as e:
-        return _busy(name, f"{e}，本輪略過")
+        return _busy(name, f"{redact_secrets(e)}，本輪略過")
     except Exception as e:  # noqa: BLE001
-        return _finish(name, False, f"{type(e).__name__}: {e}")
+        return _finish(name, False, f"{type(e).__name__}: {redact_secrets(e)}")
 
 
 def cmd_cms(c, a) -> int:
@@ -170,15 +184,15 @@ def cmd_motc20(c, a) -> int:
             logging.warning(f"{name}: 中斷（可續跑；已完成的日子記在 state/motc20_state.json）")
             return 130
         except T.TooManyErrors as e:
-            rc = _finish(name, False, f"連續失敗，停手：{e}")
+            rc = _finish(name, False, f"連續失敗，停手：{redact_secrets(e)}")
         except Exception as e:  # noqa: BLE001
-            rc = _finish(name, False, f"{type(e).__name__}: {e}")
+            rc = _finish(name, False, f"{type(e).__name__}: {redact_secrets(e)}")
         if not backfill:   # 回補每天歸檔就刪檔，不在這裡產包（歷史日子走種子）
             try:
                 have = set(cms_replay.candidate_days(c, st))
             except Exception as e:  # noqa: BLE001  掃目錄失敗也不能影響 motc20 的結果
                 have = set()
-                _finish("freeway_cms_replay", False, f"{type(e).__name__}: {e}")
+                _finish("freeway_cms_replay", False, f"{type(e).__name__}: {redact_secrets(e)}")
             else:
                 # 不只今天排到的 days：本機還在的 complete 日子都要試（R2/記憶體當下失敗的日子下輪才補得到；
                 # 同日同檔 index 會略過，重跑無副作用）
@@ -206,7 +220,7 @@ def cmd_archive(c, a) -> int:
                     logging.warning("archive blocked: " + "; ".join(r1["blocked"][:10]))
                 rc |= _finish("archive", r1["failed"] == 0, f"tdcs={r1['archived']} blocked={len(r1['blocked'])}")
             except Exception as e:  # noqa: BLE001
-                rc |= _finish("archive", False, f"{type(e).__name__}: {e}")
+                rc |= _finish("archive", False, f"{type(e).__name__}: {redact_secrets(e)}")
     with T.JobLock(c["state"], "motc20") as lock:
         if not lock.ok:
             rc |= _busy("archive_motc20", "motc20（含回補）還在跑，motc20 下次再歸檔")
@@ -216,7 +230,7 @@ def cmd_archive(c, a) -> int:
                 r2 = motc20.archive_pass(s3, c, ms, now)
                 rc |= _finish("archive_motc20", r2["failed"] == 0, f"motc20={r2['archived']}")
             except Exception as e:  # noqa: BLE001
-                rc |= _finish("archive_motc20", False, f"{type(e).__name__}: {e}")
+                rc |= _finish("archive_motc20", False, f"{type(e).__name__}: {redact_secrets(e)}")
     return rc
 
 

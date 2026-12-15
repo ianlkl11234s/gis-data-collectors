@@ -50,6 +50,20 @@ if _env_path.exists():
                 os.environ.setdefault(k.strip(), v.strip())
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 def git_status(repo: Path) -> dict:
     if not (repo / ".git").exists():
         return {"error": "not a git repo"}
@@ -78,7 +92,7 @@ def git_status(repo: Path) -> dict:
             "last_commit": log.stdout.strip(),
         }
     except Exception as exc:
-        return {"error": str(exc)}
+        return {"error": redact_secrets(exc)}
 
 
 def dir_size_mb(path: Path) -> int | None:
@@ -120,7 +134,7 @@ def run_taipei_gis_audit() -> dict | None:
             "exit_code": res.returncode,
         }
     except Exception as exc:
-        return {"error": str(exc)}
+        return {"error": redact_secrets(exc)}
 
 
 def build_snapshot() -> dict:
@@ -184,7 +198,7 @@ def main() -> int:
         print(f"\n✓ uploaded → {path}")
         return 0
     except Exception as exc:
-        print(f"\n✗ upload failed: {exc}", file=sys.stderr)
+        print(f"\n✗ upload failed: {redact_secrets(exc)}", file=sys.stderr)
         return 1
 
 

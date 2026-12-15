@@ -21,6 +21,7 @@ from typing import Any
 
 import requests
 
+from utils.redact import redact_secrets
 import config
 from collectors.base import BaseCollector
 
@@ -154,7 +155,7 @@ def _safe_error(exc: Exception) -> str:
     token = getattr(config, "CLOUDFLARE_RADAR_API_TOKEN", "")
     if token:
         message = message.replace(token, "[redacted]")
-    return f"{type(exc).__name__}: {message[:300]}"
+    return f"{type(exc).__name__}: {redact_secrets(message)[:300]}"
 
 
 def _is_stale(source_updated_at: str | None, reference: datetime, threshold_seconds: int) -> bool:

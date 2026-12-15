@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import io
 import json
 import logging
@@ -582,7 +583,7 @@ def query_retention_coverage() -> dict:
         return {'status': 'not_deployed'}
     except Exception as exc:
         log.warning("query_retention_coverage failed: %s", exc)
-        return {'status': 'error', 'message': str(exc)}
+        return {'status': 'error', 'message': redact_secrets(exc)}
 
 
 def should_notify_persistent(anomaly_id: str, state: dict[str, dict] | None = None) -> bool:

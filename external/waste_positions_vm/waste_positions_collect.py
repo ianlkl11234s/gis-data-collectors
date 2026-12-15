@@ -89,6 +89,20 @@ SESSION.headers.update({
 })
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 # ────────────────────────────────────────────────────────────────────
 # Utils
 # ────────────────────────────────────────────────────────────────────
@@ -340,7 +354,7 @@ def main() -> int:
                                     "collecting": collecting, "parked": parked}
                 log.info(f"{city_name}: {len(records)} 筆 (出勤 {collecting} / 待命 {parked})")
             except Exception as exc:
-                err = str(exc)[:200]
+                err = redact_secrets(exc)[:200]
                 city_stats[city] = {"name": city_name, "error": err}
                 log.error(f"{city_name}: {err}")
 
@@ -358,7 +372,7 @@ def main() -> int:
         if bad:
             fetch_err = f"cities failed: {','.join(bad)}"
     except Exception as exc:
-        fetch_err = f"fetch: {exc}"
+        fetch_err = f"fetch: {redact_secrets(exc)}"
         log.error(f"FAILED: {exc}", exc_info=True)
 
     # 2) DB：連線 retry → 先補寫積壓 buffer → 寫本輪；寫入失敗存 buffer 不丟資料

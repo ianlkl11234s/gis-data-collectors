@@ -31,6 +31,7 @@
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import csv
 import io
 import json
@@ -777,7 +778,7 @@ class JmaSeasonalCollector(BaseCollector):
                 rows = parser(html, code, stations, source_ref=url, source_time=lm,
                               collected_at=collected_at)
             except (JmaFetchError, ValueError) as e:
-                page_failures[page] = str(e)  # 單頁失敗不中斷後面頁面
+                page_failures[page] = redact_secrets(e)  # 單頁失敗不中斷後面頁面
                 continue
             source_times[page] = lm
             records.extend(rows)
@@ -799,7 +800,7 @@ class JmaSeasonalCollector(BaseCollector):
                     xml_text, _ = self._get(url)
                     rows = parse_vgsk55(xml_text, stations, source_ref=url, collected_at=collected_at)
                 except (JmaFetchError, ET.ParseError) as e:
-                    xml_failures[url] = str(e)  # 失敗 URL 不進 xml_seen，下輪重試，不擋後續電文
+                    xml_failures[url] = redact_secrets(e)  # 失敗 URL 不進 xml_seen，下輪重試，不擋後續電文
                     continue
                 records.extend(rows)
                 raw["phenology_xml"].append({"url": url, "xml": xml_text})
@@ -807,7 +808,7 @@ class JmaSeasonalCollector(BaseCollector):
             if xml_failures:
                 failures["phenology_xml"] = str(xml_failures)
         except (JmaFetchError, ET.ParseError) as e:
-            failures["phenology_xml"] = str(e)
+            failures["phenology_xml"] = redact_secrets(e)
 
         # 3) 初冠雪
         snow_status_next = dict(state["snow_status"])
@@ -826,7 +827,7 @@ class JmaSeasonalCollector(BaseCollector):
                 snow_status_next[r["mountain_code"]] = sig
             raw["snowcap"].append({"url": URL_SNOWCAP, "html": html})
         except (JmaFetchError, ValueError) as e:
-            failures["snowcap"] = str(e)
+            failures["snowcap"] = redact_secrets(e)
 
         # 4) 梅雨速報
         try:
@@ -838,7 +839,7 @@ class JmaSeasonalCollector(BaseCollector):
             source_times["rainy"] = rows[0]["page_updated"] if rows else lm
             raw["rainy"].append({"url": URL_BAIU, "last_modified": lm, "html": html})
         except (JmaFetchError, ValueError) as e:
-            failures["rainy"] = str(e)
+            failures["rainy"] = redact_secrets(e)
 
         if len(failures) == len(SOURCES):
             raise RuntimeError(f"jma_seasonal: 全部來源失敗 {failures}")

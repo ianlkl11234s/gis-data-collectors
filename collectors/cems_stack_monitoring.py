@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -141,7 +142,7 @@ class CemsStackMonitoringCollector(BaseCollector):
                                    timeout=config.REQUEST_TIMEOUT * 3,
                                    stop_when=_stop)
             except MoenvFetchError as e:
-                failures[source] = str(e)
+                failures[source] = redact_secrets(e)
                 continue
             times = [t for t in (parse_m_time(x.get("m_time")) for x in recs) if t]
             if not times:

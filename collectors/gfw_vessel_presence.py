@@ -12,6 +12,7 @@ dataset ``public-global-presence:latest`` 是 AIS-derived vessel presence，
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import hashlib
 import json
 import uuid
@@ -272,7 +273,7 @@ class GFWVesselPresenceCollector(BaseCollector):
                     )
                 all_rows.extend(self.normalize_entries(payload, snapshot_date=start, received_at=now.isoformat(), zone=zone))
             except Exception as exc:
-                errors.append(f"{zone}: {exc}")
+                errors.append(f"{zone}: {redact_secrets(exc)}")
 
         dedup: dict[str, dict] = {}
         for row in all_rows:

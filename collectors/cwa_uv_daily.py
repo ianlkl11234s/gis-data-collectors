@@ -15,6 +15,7 @@ CWA 每日紫外線指數最大值收集器
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 from datetime import datetime, date
 from typing import Optional
 
@@ -134,7 +135,7 @@ class CwaUvDailyCollector(BaseCollector):
         try:
             meta = parse_station_meta(self._get(STATION_ENDPOINT))
         except Exception as e:   # 座標補不到不擋寫入（lon/lat 留 NULL）
-            meta, meta_error = {}, str(e)
+            meta, meta_error = {}, redact_secrets(e)
         rows = parse_uv(uv_payload, meta, now)
         if not rows:
             raise RuntimeError("CWA UV parsed 0 stations (upstream empty or schema changed)")

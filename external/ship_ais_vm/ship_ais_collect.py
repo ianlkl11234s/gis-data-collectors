@@ -75,6 +75,20 @@ VESSEL_TYPES = {
 }
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 def vessel_type_name(code: int) -> str:
     if 60 <= code <= 69:
         return "客輪"
@@ -250,7 +264,7 @@ def report_heartbeat(success: bool, records: int = 0, error: str | None = None, 
             cur.execute(sql, args)
         conn.commit()
     except Exception as exc:
-        logging.warning(f"heartbeat 失敗（不影響主流程）: {exc}")
+        logging.warning(f"heartbeat 失敗（不影響主流程）: {redact_secrets(exc)}")
     finally:
         if own is not None:
             own.close()
@@ -276,7 +290,7 @@ def main() -> int:
         snap_path = save_snapshot(result, ts)
         log.info(f"snapshot → {snap_path}")
     except Exception as exc:
-        fetch_err = f"fetch: {exc}"
+        fetch_err = f"fetch: {redact_secrets(exc)}"
         log.error(f"FAILED: {exc}", exc_info=True)
 
     # 2) DB：連線 retry → 先補寫積壓 buffer → 寫本輪；寫入失敗存 buffer 不丟資料
@@ -298,12 +312,12 @@ def main() -> int:
         elif fetch_err:
             report_heartbeat(False, 0, fetch_err, conn=conn)
     except Exception as exc:
-        log.error(f"DB 寫入失敗: {exc}")
+        log.error(f"DB 寫入失敗: {redact_secrets(exc)}")
         saved = None
         if have_rows:
             saved = save_batch(BUFFER_DIR, "ship_ais",
                                {"ts": ts.isoformat(), "records": result["data"]}, log=log)
-        report_heartbeat(False, 0, f"DB: {exc}")
+        report_heartbeat(False, 0, f"DB: {redact_secrets(exc)}")
         if have_rows and saved is None:
             return 1  # buffer 也存不進去才算真的丟資料
     finally:

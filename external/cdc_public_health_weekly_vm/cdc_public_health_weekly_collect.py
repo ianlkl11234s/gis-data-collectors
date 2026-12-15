@@ -91,6 +91,20 @@ DATASETS = [
 CDC_CSV_BASE = "https://od.cdc.gov.tw/eic"
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 def iso_week_monday(iso_year: int, iso_week: int) -> date:
     """ISO 年週的週一（純日期算術，不因週 53 不存在而失敗）；與 gis-platform 544 的 SQL 公式一致。"""
     jan4 = date(iso_year, 1, 4)
@@ -353,7 +367,7 @@ def main() -> int:
             stats[code] = {"status": "ok", "rows": len(rows)}
         except Exception as e:
             # 失敗標 error，不記 0 筆；其他疾病好資料照寫，最後以結束碼非 0 告警
-            stats[code] = {"status": "error", "error": f"{type(e).__name__}: {str(e)[:200]}"}
+            stats[code] = {"status": "error", "error": f"{type(e).__name__}: {redact_secrets(e)[:200]}"}
             log.error(f"{code}: 失敗 {type(e).__name__}: {e}")
     failed = sorted(k for k, v in stats.items() if v["status"] == "error")
     enabled = [k for k, v in stats.items() if v["status"] != "disabled"]

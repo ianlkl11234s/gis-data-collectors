@@ -28,6 +28,7 @@
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import gzip
 import json
 import time
@@ -263,7 +264,7 @@ class JmaLightningCollector(BaseCollector):
             try:
                 status, geo = self._fetch_frame(vt)
             except RuntimeError as e:
-                errors[vt] = str(e)
+                errors[vt] = redact_secrets(e)
                 continue
             vt_dt = parse_vt(vt)
             if status == "missing":

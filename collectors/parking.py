@@ -21,6 +21,7 @@ API 資訊:
     - DataCollectTime: 資料收集時間
 """
 
+from utils.redact import redact_secrets
 import time
 from datetime import datetime
 from typing import Optional
@@ -227,7 +228,7 @@ class ParkingCollector(BaseCollector):
                 city_stats[city] = {'name': city_name, 'error': error_msg}
 
             except Exception as e:
-                error_msg = str(e)
+                error_msg = redact_secrets(e)
                 print(f"   ✗ {city_name}: {error_msg}")
                 city_stats[city] = {'name': city_name, 'error': error_msg}
 

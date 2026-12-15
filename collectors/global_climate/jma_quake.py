@@ -18,6 +18,7 @@ quake 欄位：cod 為 ISO 6709 '+32.4+130.5-10000/'（深度單位公尺、負�
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import json
 import re
 import tempfile
@@ -264,14 +265,14 @@ class JmaQuakeCollector(BaseCollector):
             records.extend(q)
             counts["quake"] = len(q)
         except JmaFetchError as e:
-            failures["quake"] = str(e)
+            failures["quake"] = redact_secrets(e)
 
         try:
             t = parse_tsunami_list(fetch(self._session, URL_TSUNAMI_LIST), collected_at)
             records.extend(t)
             counts["tsunami"] = len(t)
         except JmaFetchError as e:
-            failures["tsunami"] = str(e)
+            failures["tsunami"] = redact_secrets(e)
 
         skipped = 0
         try:
@@ -280,7 +281,7 @@ class JmaQuakeCollector(BaseCollector):
             records.extend(v)
             counts["volcano"] = len(v)
         except JmaFetchError as e:
-            failures["volcano"] = str(e)
+            failures["volcano"] = redact_secrets(e)
         if skipped:
             print(f"[{self.name}] ⚠ volcano 有 {skipped} 項缺 reportDatetime，已跳過（PK 不可為 NULL）")
 

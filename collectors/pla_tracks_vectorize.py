@@ -33,6 +33,7 @@ ledger 該列的 error 保留 404 原文當作放棄原因。
 """
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import os
 import tempfile
 from datetime import datetime
@@ -236,7 +237,7 @@ class PlaTracksVectorizeCollector(BaseCollector):
                 try:
                     day_records = self._process_day(report_date, url, img_dir)
                 except Exception as e:
-                    msg = f"{type(e).__name__}: {e}"
+                    msg = f"{type(e).__name__}: {redact_secrets(e)}"
                     print(f"[{self.name}] ✗ {report_date} 處理失敗: {msg}")
                     failed += 1
                     # 失敗也寫 ledger（error 非空 → 明天會重試），才看得出連續失敗

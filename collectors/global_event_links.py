@@ -20,6 +20,7 @@ candidate write that already happened.
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import base64
 import json
 import logging
@@ -445,7 +446,7 @@ def run_semantic_links(
                 if vec.shape != (EMBEDDING_DIM,) or not np.all(np.isfinite(vec)) or not np.any(vec):
                     raise ValueError(f"embedding must be {EMBEDDING_DIM} finite non-zero floats")
         except Exception as exc:  # noqa: BLE001 - retried next round
-            embed_error = str(exc)[:300]
+            embed_error = redact_secrets(exc)[:300]
             logger.warning("global_events semantic-links embedding failed: %s", embed_error)
             break
         for node, vec in zip(chunk, arrays):
@@ -524,7 +525,7 @@ def run_semantic_links(
             try:
                 result = write_fn(list(chunk))
             except Exception as exc:  # noqa: BLE001 - retried next round
-                write_error = str(exc)[:300]
+                write_error = redact_secrets(exc)[:300]
                 logger.warning("global_events semantic-links DB write failed: %s", write_error)
                 break
             sent += len(chunk)

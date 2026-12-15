@@ -36,6 +36,7 @@
             "from collectors.news_events import NewsEventsCollector; NewsEventsCollector().run()"
 """
 
+from utils.redact import redact_secrets
 import base64
 import hashlib
 import json
@@ -549,7 +550,7 @@ class NewsEventsCollector(BaseCollector):
                 failed += 1
                 label = feed.get('county_hint') or feed['source']
                 print(f"   ⚠ feed 抓取失敗 [{feed['source']}/{label}]: {e}")
-                health_updates.append((feed, False, str(e)[:500]))
+                health_updates.append((feed, False, redact_secrets(e)[:500]))
         self._upsert_source_health_batch(health_updates)
         return all_items, ok, failed
 

@@ -8,6 +8,7 @@ normalized rows 僅保留公開機構資訊，不把姓名欄寫入 Supabase。
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import hashlib
 import json
 import re
@@ -119,7 +120,7 @@ class _AnimalWelfarePointCollector(BaseCollector):
             response.raise_for_status()
             payload = response.json()
         except (requests.RequestException, ValueError) as exc:
-            return self._failed(now, f"http_or_json_error: {exc}")
+            return self._failed(now, f"http_or_json_error: {redact_secrets(exc)}")
         if not isinstance(payload, list) or len(payload) < self.min_rows:
             return self._failed(now, f"incomplete: rows={len(payload) if isinstance(payload, list) else 'non-array'} min={self.min_rows}")
         if any(not isinstance(row, dict) for row in payload):

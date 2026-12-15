@@ -47,6 +47,7 @@ Standalone dry-run（不寫 DB）：
 
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 from datetime import date, datetime, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -322,11 +323,11 @@ class YtLiveVideoResolverCollector(BaseCollector):
             except YtQuotaExceeded as e:
                 # 獨立桶爆了 → 本日停搜（不重試），其餘 target 走上面的 budget 分支
                 self._search_today = SEARCH_DAILY_CAP
-                notes[handle] = f"search_quota_exceeded: {e}"
+                notes[handle] = f"search_quota_exceeded: {redact_secrets(e)}"
                 print(f"[{self.name}] ⚠ search 配額用盡（{e}）→ 停搜至 PT 次日，既有 video_id 一律保留")
                 continue
             except Exception as e:
-                notes[handle] = f"search_failed: {type(e).__name__}: {e}"
+                notes[handle] = f"search_failed: {type(e).__name__}: {redact_secrets(e)}"
                 continue
 
             if ids:
@@ -344,7 +345,7 @@ class YtLiveVideoResolverCollector(BaseCollector):
             info = self._verify(all_ids)
         except Exception as e:
             for handle in candidates:
-                notes[handle] = f"candidate_verify_failed: {type(e).__name__}: {e}"
+                notes[handle] = f"candidate_verify_failed: {type(e).__name__}: {redact_secrets(e)}"
             return found, notes
 
         for handle, ids in candidates.items():
@@ -403,7 +404,7 @@ class YtLiveVideoResolverCollector(BaseCollector):
             try:
                 verify = self._verify(sorted(set(known_ids.values())))
             except Exception as e:
-                verify_err = f"{type(e).__name__}: {e}"
+                verify_err = f"{type(e).__name__}: {redact_secrets(e)}"
                 print(f"[{self.name}] ⚠ videos.list 驗證失敗 → 全部 sticky 保留: {verify_err}")
 
         # ---- 2) 分類：還活著 / 已下播（要補搜）----

@@ -40,6 +40,20 @@ SOURCE_NOTE = "交通部高速公路局 交通資料庫 motc20 CMS"
 TYPE_CODES_NOTE = "類別碼為高公局原始 Message/Type；官方代碼表未取得，名稱依內容歸納（6 也含少數壅塞提醒）"
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 class NotReady(Exception):
     """這天還不能產包（來源沒有、抓取沒完成…）：略過，不算失敗。"""
 
@@ -309,8 +323,8 @@ def run(c: dict, r2, st: dict, now: datetime, days: list, init: bool = False, dr
         try:
             raw = check_ready(c, st, day)
         except NotReady as e:
-            skipped.append((day, str(e)))
-            log.info(f"cms {day}: 略過 — {e}")
+            skipped.append((day, redact_secrets(e)))
+            log.info(f"cms {day}: 略過 — {redact_secrets(e)}")
             continue
         entry, data, _stem = build_day(day, raw, now)
         log.info(f"cms {day}: boards={entry['boards']} missing={entry['slots_missing']} "

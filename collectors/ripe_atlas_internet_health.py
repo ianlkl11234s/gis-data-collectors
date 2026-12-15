@@ -19,6 +19,7 @@ from typing import Any
 import requests
 import yaml
 
+from utils.redact import redact_secrets
 import config
 from collectors.base import BaseCollector
 from collectors.internet_health import _iso, _number, _source_run
@@ -41,7 +42,7 @@ def _safe_error(exc: Exception) -> str:
     key = getattr(config, "RIPE_ATLAS_API_KEY", "")
     if key:
         message = message.replace(key, "[redacted]")
-    return f"{type(exc).__name__}: {message[:300]}"
+    return f"{type(exc).__name__}: {redact_secrets(message)[:300]}"
 
 
 def load_ripe_roster(path: str | Path | None = None) -> dict[str, Any]:

@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+from utils.redact import redact_secrets
 import time
 from dataclasses import dataclass
 from typing import Callable, Optional
@@ -44,7 +45,7 @@ def build_all(date: str, inputs: DailyInputs, families: Optional[set[str]] = Non
         try:
             fn()
         except Exception as e:  # noqa: BLE001 — 一族失敗不擋其他族；報告列出
-            report["errors"][name] = f"{type(e).__name__}: {str(e)[:300]}"
+            report["errors"][name] = f"{type(e).__name__}: {redact_secrets(e)[:300]}"
         report["timings_s"][name] = round(time.perf_counter() - t, 2)
 
     if "radar" in fam:

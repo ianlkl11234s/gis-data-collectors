@@ -48,6 +48,20 @@ FINAL_AGE_DAYS = 5                          # 資料日 +5 天起才可能全部
 INDEX_ROW = re.compile(r'<a href="([^"?]+)">[^<]*</a></td><td[^>]*>([^<]*)</td>')
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 class TooManyErrors(Exception):
     pass
 
@@ -224,7 +238,7 @@ class Client:
                         if status != 404:
                             err = f"HTTP {status}"
                     except Exception as e:  # noqa: BLE001  逾時、連線中斷
-                        err = f"{type(e).__name__}: {e}"
+                        err = f"{type(e).__name__}: {redact_secrets(e)}"
                     end = self.clock()
                     self.last_by_url[url] = end
                     self.last_path.write_text(repr(end))
@@ -337,4 +351,4 @@ def report_receipt(name: str, success: bool, records: int = 0, error: str | None
         finally:
             conn.close()
     except Exception as exc:  # noqa: BLE001
-        logging.getLogger("tisv").warning(f"執行收據失敗（不影響主流程）: {exc}")
+        logging.getLogger("tisv").warning(f"執行收據失敗（不影響主流程）: {redact_secrets(exc)}")

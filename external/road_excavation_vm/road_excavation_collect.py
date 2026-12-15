@@ -71,6 +71,20 @@ UA = "Mozilla/5.0 (compatible; mini-taiwan-pulse-road-excavation/1.0; +https://g
 RAW_EXT = {"thb": "kml", "tpe": "jsonl", "ntpc": "csv", "txg": "jsonl", "pthg": "xml", "khh": "jsonl"}
 
 
+try:  # 主 repo 用 utils.redact；VM 優先用同目錄 vm_buffer；都沒有就用保守版（舊版 vm_buffer 也不會 import 失敗）
+    from utils.redact import redact_secrets
+except ImportError:
+    try:
+        from vm_buffer import redact_secrets
+    except ImportError:
+        import re as _re
+
+        def redact_secrets(text) -> str:
+            return _re.sub(
+                r"(?i)([a-z][a-z0-9+.\-]*://)\S+|((?:key|token|secret|passw\w*|auth\w*|sig\w*)\w*\s*[=:]\s*(?:(?:bearer|basic)\s+)?)\S+",
+                lambda m: f"{m.group(1)}<URL>" if m.group(1) else f"{m.group(2)}<REDACTED>",
+                "" if text is None else str(text))
+
 def cfg(name: str) -> str:
     return os.environ.get(name, DEFAULTS[name])
 
@@ -221,7 +235,7 @@ def download(session, url: str, kind: str, tmpdir: Path) -> dict:
         except FetchError:
             raise
         except Exception as e:  # noqa: BLE001  逾時、連線錯誤
-            last_err = f"{type(e).__name__}: {str(e)[:120]}"
+            last_err = f"{type(e).__name__}: {redact_secrets(e)[:120]}"
         fp.close()
         if attempt == 0:
             time.sleep(5)
@@ -415,7 +429,7 @@ def run_round(args, now: datetime | None = None, session=None, sleep=time.sleep,
             with conn.cursor() as cur:
                 prev_ok = S.fetch_last_ok(cur)
         except Exception as exc:  # noqa: BLE001
-            db_err = f"{type(exc).__name__}: {str(exc)[:200]}"
+            db_err = f"{type(exc).__name__}: {redact_secrets(exc)[:200]}"
             log.error(f"DB 連線失敗: {db_err}")
             db_state = "fail"
             record_runner_event(health, now, "db_fail")
@@ -501,14 +515,14 @@ def run_round(args, now: datetime | None = None, session=None, sleep=time.sleep,
             if _is_db_error(e):
                 # DB 失敗不算來源失敗：不動該單位的本機狀態，下一輪重抓重算（差異以 DB 為準）
                 db_state = "fail"
-                info["error"] = "db: " + type(e).__name__ + ": " + str(e)[:160]
+                info["error"] = "db: " + type(e).__name__ + ": " + redact_secrets(e)[:160]
                 log.error(unit + ": DB 寫入失敗 " + info["error"])
                 record_runner_event(health, now, "db_fail")
                 _rollback(conn)
                 if conn is not None and getattr(conn, "closed", 0):
                     conn = None
                 continue
-            err = str(e)[:160] if isinstance(e, FetchError) else type(e).__name__ + ": " + str(e)[:160]
+            err = redact_secrets(e)[:160] if isinstance(e, FetchError) else type(e).__name__ + ": " + redact_secrets(e)[:160]
             info["error"] = err
             streak = int(us.get("fail_streak") or 0) + 1
             us.update(fail_streak=streak, last_attempt_at=attempt_iso, last_error=err,
@@ -638,7 +652,7 @@ def dry_check() -> int:
             print("tables exist (spans, source_status):", exists)
         conn.close()
     except Exception as e:  # noqa: BLE001
-        print("DB 連線失敗:", type(e).__name__, str(e)[:120])
+        print("DB 連線失敗:", type(e).__name__, redact_secrets(e)[:120])
         return 1
     return 1 if missing or not all(exists) else 0
 
