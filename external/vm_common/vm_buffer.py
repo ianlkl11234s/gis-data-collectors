@@ -37,6 +37,22 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable
 
+try:  # 主 repo／有帶 utils/redact.py 的部署：用同一份脫敏
+    from utils.redact import redact_secrets
+except ImportError:  # VM 單檔部署不帶 utils/：自備保守版（URL 一律只留 scheme://host，金鑰類參數與 Bearer 遮掉）
+    import re as _re
+
+    _URL = _re.compile(r"(?i)\b([a-z][a-z0-9+.\-]*://)[^\s/?#'\"<>]*@?([^\s/?#'\"<>]*)[^\s'\"<>]*")
+    _KV = _re.compile(r"(?i)((?:authorization|api[_\-]?key|apikey|token|secret|password|passwd|signature|key|sig|auth)[\w.\-]*\s*[=:]\s*)[^\s&,;'\")]+")
+    _BEARER = _re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=\-]{8,}")
+
+    def redact_secrets(text) -> str:
+        if text is None:
+            return ""
+        s = _URL.sub(lambda m: f"{m.group(1)}<URL>", str(text))
+        s = _BEARER.sub(lambda m: f"{m.group(1)} <REDACTED>", s)
+        return _KV.sub(lambda m: f"{m.group(1)}<REDACTED>", s)
+
 # Buffer 檔最大保留天數（同主 repo supabase_writer.BUFFER_MAX_AGE_DAYS）
 BUFFER_MAX_AGE_DAYS = 3
 
@@ -98,7 +114,7 @@ def _quarantine_file(fp: Path, buffer_dir: Path, log: logging.Logger) -> None:
         fp.replace(dest)
         dest.touch()
     except OSError as move_err:
-        log.warning(f"buffer 隔離失敗 {fp.name}: {move_err}")
+        log.warning(f"buffer 隔離失敗 {fp.name}: {redact_secrets(move_err)}")
 
 
 def _purge_old_quarantine(buffer_dir: Path, log: logging.Logger) -> None:
@@ -109,7 +125,7 @@ def _purge_old_quarantine(buffer_dir: Path, log: logging.Logger) -> None:
                 q.unlink(missing_ok=True)
                 log.info(f"buffer 隔離檔超過 {QUARANTINE_MAX_AGE_DAYS} 天，刪除：{q.name}")
     except OSError as e:
-        log.warning(f"buffer 隔離檔清理失敗: {e}")
+        log.warning(f"buffer 隔離檔清理失敗: {redact_secrets(e)}")
 
 
 def has_pending(buffer_dir: Path) -> bool:
@@ -183,7 +199,7 @@ def flush_pending(conn, buffer_dir: Path,
         except (KeyError, TypeError, ValueError) as e:
             fp.unlink(missing_ok=True)
             dropped += 1
-            log.warning(f"buffer 壞檔丟棄：{fp.name} ({e})")
+            log.warning(f"buffer 壞檔丟棄：{fp.name} ({redact_secrets(e)})")
             continue
 
         if now - saved_at > max_age:
@@ -214,7 +230,7 @@ def flush_pending(conn, buffer_dir: Path,
                     f"column={getattr(diag, 'column_name', None)}")
                 _quarantine_file(fp, buffer_dir, log)
                 continue
-            log.warning(f"buffer 補寫失敗，中止本輪 flush：{fp.name}: {e}")
+            log.warning(f"buffer 補寫失敗，中止本輪 flush：{fp.name}: {redact_secrets(e)}")
             break
 
     log.info(f"buffer 補寫結束：成功 {flushed} / 丟棄 {dropped}")
@@ -234,6 +250,6 @@ def connect_with_retry(connect_fn: Callable[[], object], retries: int = 2,
             last_exc = e
             if attempt < retries:
                 log.warning(f"DB 連線失敗 ({attempt + 1}/{retries + 1})，"
-                            f"{wait_seconds}s 後重試: {e}")
+                            f"{wait_seconds}s 後重試: {redact_secrets(e)}")
                 time.sleep(wait_seconds)
     raise last_exc

@@ -47,10 +47,10 @@ APP_DIR = Path(__file__).parent
 
 # VM 部署時 vm_buffer.py 跟本檔放同目錄；repo 內直接跑則 fallback 到 external/vm_common/
 try:
-    from vm_buffer import connect_with_retry, flush_pending, has_pending, save_batch
+    from vm_buffer import connect_with_retry, flush_pending, has_pending, redact_secrets, save_batch
 except ImportError:
     sys.path.insert(0, str(APP_DIR.parent / "vm_common"))
-    from vm_buffer import connect_with_retry, flush_pending, has_pending, save_batch
+    from vm_buffer import connect_with_retry, flush_pending, has_pending, redact_secrets, save_batch
 
 load_dotenv(APP_DIR / ".env")
 
@@ -340,7 +340,7 @@ def main() -> int:
                                     "collecting": collecting, "parked": parked}
                 log.info(f"{city_name}: {len(records)} 筆 (出勤 {collecting} / 待命 {parked})")
             except Exception as exc:
-                err = str(exc)[:200]
+                err = redact_secrets(exc)[:200]
                 city_stats[city] = {"name": city_name, "error": err}
                 log.error(f"{city_name}: {err}")
 
@@ -358,7 +358,7 @@ def main() -> int:
         if bad:
             fetch_err = f"cities failed: {','.join(bad)}"
     except Exception as exc:
-        fetch_err = f"fetch: {exc}"
+        fetch_err = f"fetch: {redact_secrets(exc)}"
         log.error(f"FAILED: {exc}", exc_info=True)
 
     # 2) DB：連線 retry → 先補寫積壓 buffer → 寫本輪；寫入失敗存 buffer 不丟資料

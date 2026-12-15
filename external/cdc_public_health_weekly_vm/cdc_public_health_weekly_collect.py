@@ -52,10 +52,10 @@ APP_DIR = Path(__file__).parent
 
 # VM 部署時 vm_buffer.py 跟本檔放同目錄；repo 內直接跑則 fallback 到 external/vm_common/
 try:
-    from vm_buffer import connect_with_retry, flush_pending, has_pending, save_batch
+    from vm_buffer import connect_with_retry, flush_pending, has_pending, redact_secrets, save_batch
 except ImportError:
     sys.path.insert(0, str(APP_DIR.parent / "vm_common"))
-    from vm_buffer import connect_with_retry, flush_pending, has_pending, save_batch
+    from vm_buffer import connect_with_retry, flush_pending, has_pending, redact_secrets, save_batch
 
 load_dotenv(APP_DIR / ".env")
 
@@ -353,7 +353,7 @@ def main() -> int:
             stats[code] = {"status": "ok", "rows": len(rows)}
         except Exception as e:
             # 失敗標 error，不記 0 筆；其他疾病好資料照寫，最後以結束碼非 0 告警
-            stats[code] = {"status": "error", "error": f"{type(e).__name__}: {str(e)[:200]}"}
+            stats[code] = {"status": "error", "error": f"{type(e).__name__}: {redact_secrets(e)[:200]}"}
             log.error(f"{code}: 失敗 {type(e).__name__}: {e}")
     failed = sorted(k for k, v in stats.items() if v["status"] == "error")
     enabled = [k for k, v in stats.items() if v["status"] != "disabled"]
