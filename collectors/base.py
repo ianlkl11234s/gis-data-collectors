@@ -183,8 +183,9 @@ class BaseCollector(ABC):
                          interval_minutes=self.interval_minutes)
             # collect() 本身失敗時 writer 不會被呼叫，collector_status 原本完全不知道
             # （2026-10-21 news_events 連續失敗 4 天，表上仍是 consecutive_errors=0）。
-            if self.supabase_writer and (not writer_reported or collector_error_raised):
-                self.supabase_writer._report_heartbeat(self.name, False, 0, error_msg[:500])
+            report_heartbeat = getattr(self.supabase_writer, '_report_heartbeat', None)
+            if report_heartbeat and (not writer_reported or collector_error_raised):
+                report_heartbeat(self.name, False, 0, error_msg[:500])
 
             return {
                 'timestamp': timestamp.isoformat(),
