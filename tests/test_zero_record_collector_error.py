@@ -252,17 +252,19 @@ def test_pla_activity_list_error_redacted_in_saved_result(writer_with_mock_pool)
 
 # ── COL-ZERO-2：寫了幾筆但帶錯誤、以及三支沒有 transformer 的收集器 ──
 
-def test_rows_written_with_collector_error_ends_on_failure_heartbeat(writer_with_mock_pool):  # noqa: F811
-    """部分城市失敗但仍寫入幾筆：writer 報成功後，base 要補一則失敗心跳，DB 最後狀態是失敗。"""
+def test_rows_written_with_collector_error_reports_failure_once(writer_with_mock_pool):  # noqa: F811
+    """部分城市失敗但仍寫入幾筆：writer 直接記一次失敗（含筆數），不先記成功（COL-ZERO-2）。
+    連跑兩輪都只有失敗心跳 → consecutive_errors 會累加到告警門檻、一輪只一張執行收據。"""
     writer, _ = writer_with_mock_pool
     from collectors.wic_pumb import WicPumbCollector
     c = _prepare(WicPumbCollector, writer)
     c.collect = MagicMock(return_value={'data': [{'x': 1}], '_collector_error': 'city B down'})
-    with patch.object(writer, 'write', return_value=True):
-        stats, hbs = _run(c, writer)
-    assert 'error' in stats
-    assert hbs == [(c.name, False, 0)]
-
+    with patch.object(writer, '_transform', return_value=[{'x': 1}, {'x': 2}]), \
+            patch.object(writer, '_write_to_db', return_value=2):
+        for _ in range(2):
+            stats, hbs = _run(c, writer)
+            assert 'error' in stats
+            assert hbs == [(c.name, False, 2)]
 
 def test_parking_ref_all_sources_failed_is_failure(writer_with_mock_pool):  # noqa: F811
     writer, _ = writer_with_mock_pool
@@ -335,3 +337,13 @@ def test_waste_match_nomatch_is_still_success(_chunks, _sleep, writer_with_mock_
     assert 'error' not in stats
     assert hbs == [(c.name, True, 0)]
     c._record_attempt.assert_called_once()
+
+
+@patch('collectors.waste_match.time.sleep')
+@patch('collectors.waste_match._chunks_with_overlap', return_value=[(0, ['p']), (1, ['q'])])
+def test_waste_match_partly_unreachable_trip_not_marked(_chunks, _sleep, writer_with_mock_pool):  # noqa: F811
+    """同一趟一段 NoMatch、一段 OSRM 連不上：不寫 attempt（下輪整趟重試），否則連不上的那段永遠不會再試。"""
+    writer, _ = writer_with_mock_pool
+    c = _waste(writer, [RuntimeError('OSRM match failed: NoMatch'), requests.ConnectionError('osrm down')])
+    _run(c, writer)
+    c._record_attempt.assert_not_called()
