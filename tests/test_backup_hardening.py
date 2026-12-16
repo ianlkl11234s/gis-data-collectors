@@ -557,8 +557,9 @@ def test_production_notify_routes_through_alerting(watch_env, monkeypatch):
 
 
 # 2026-11-16：颱風結束 3 天後被標 upload_failed critical（閒置時不帶 data，不存檔也不歸檔）
-def test_archive_lag_skips_idle_event_driven_typhoon(monkeypatch):
+def test_archive_lag_skips_idle_event_driven_typhoon(monkeypatch, tmp_path):
     task = BackupSupabaseTask.__new__(BackupSupabaseTask)
+    monkeypatch.setattr(config, "LOCAL_DATA_DIR", tmp_path)  # 閒置：本機沒有颱風原始檔
     for prefix in ("GLOBAL_CLIMATE_JMA_TYPHOON", "GLOBAL_CLIMATE_NCDR_TYPHOON_ROUTES",
                    "GLOBAL_CLIMATE_CWA_TYPHOON", "EARTHQUAKE"):
         monkeypatch.setattr(config, f"{prefix}_ENABLED", True, raising=False)
@@ -570,3 +571,41 @@ def test_archive_lag_skips_idle_event_driven_typhoon(monkeypatch):
     # 本機未啟用優先於事件型
     monkeypatch.setattr(config, "GLOBAL_CLIMATE_JMA_TYPHOON_ENABLED", False, raising=False)
     assert task._archive_expected_lag("global_climate_jma_typhoon") == (None, "本機未啟用")
+
+
+# COL-TYPHOON-1：有颱風（本機近 2 天有原始檔）時要檢查歸檔落後，閒置時不誤報
+def test_archive_lag_checks_typhoon_when_local_raw_exists(monkeypatch, tmp_path):
+    from tasks.backup_supabase import TAIPEI_TZ
+    task = BackupSupabaseTask.__new__(BackupSupabaseTask)
+    monkeypatch.setattr(config, "LOCAL_DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "GLOBAL_CLIMATE_CWA_TYPHOON_ENABLED", True, raising=False)
+    name = "global_climate_cwa_typhoon"
+    today = datetime.now(TAIPEI_TZ).date()
+
+    def put(days_ago):
+        d = today - timedelta(days=days_ago)
+        day_dir = tmp_path / name / f"{d:%Y}" / f"{d:%m}" / f"{d:%d}"
+        day_dir.mkdir(parents=True, exist_ok=True)
+        (day_dir / "0100.json").write_text("{}")
+
+    # 沒有原始檔（閒置）→ 不檢查
+    assert task._archive_expected_lag(name) == (None, "事件型，閒置不歸檔")
+    # 只有今天（還沒到歸檔日）→ 不檢查
+    put(0)
+    assert task._archive_expected_lag(name) == (None, "事件型，閒置不歸檔")
+    # 颱風結束超過 2 天、本機殘留舊目錄 → 不檢查（S3 最新日本來就早於 today-2）
+    put(3)
+    assert task._archive_expected_lag(name) == (None, "事件型，閒置不歸檔")
+    # 昨天有原始檔（颱風期間）→ 照預設落後檢查
+    put(1)
+    assert task._archive_expected_lag(name) == (task._ARCHIVE_LAG_DEFAULT_DAYS, None)
+
+
+def test_archive_lag_typhoon_empty_day_dir_is_idle(monkeypatch, tmp_path):
+    from tasks.backup_supabase import TAIPEI_TZ
+    task = BackupSupabaseTask.__new__(BackupSupabaseTask)
+    monkeypatch.setattr(config, "LOCAL_DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "GLOBAL_CLIMATE_JMA_TYPHOON_ENABLED", True, raising=False)
+    d = datetime.now(TAIPEI_TZ).date() - timedelta(days=1)
+    (tmp_path / "global_climate_jma_typhoon" / f"{d:%Y}" / f"{d:%m}" / f"{d:%d}").mkdir(parents=True)
+    assert task._archive_expected_lag("global_climate_jma_typhoon") == (None, "事件型，閒置不歸檔")

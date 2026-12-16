@@ -1052,7 +1052,8 @@ class BackupSupabaseTask:
             仍先過本機未啟用／事件型等規則，archive_lag_days 只用來放寬（取最大值）。
         2. registry 有登記、但本機 *_ENABLED=false → 不檢查（不是這台在收）。
         3. 本機啟用但季節外（env_jp_wbgt）→ 不檢查。
-        4. 事件型、閒置時不存檔（_ARCHIVE_IDLE_EVENT_DRIVEN，颱風）→ 不檢查。
+        4. 事件型、閒置時不存檔（_ARCHIVE_IDLE_EVENT_DRIVEN，颱風）→ 本機近 N 天沒有原始檔才不檢查；
+           有颱風（有原始檔）時照預設落後檢查（COL-TYPHOON-1）。
         5. 長週期 collector（月更、年更）預期落後放寬為 interval 天數 + 1。
         registry 查不到的 S3 prefix 維持預設檢查。
         """
@@ -1083,6 +1084,11 @@ class BackupSupabaseTask:
             return None, "本機未啟用"
 
         if collector in self._ARCHIVE_IDLE_EVENT_DRIVEN:
+            # COL-TYPHOON-1：有颱風（本機近 N 天有原始檔）時照常檢查，閒置才略過。
+            # 視窗＝預設落後天數：颱風結束超過 N 天，S3 最新日本來就會早於 today-N，不能算失敗。
+            lag = self._ARCHIVE_LAG_DEFAULT_DAYS
+            if self._has_recent_local_raw(collector, lag):
+                return lag, None
             return None, "事件型，閒置不歸檔"
 
         if collector == "env_jp_wbgt":
@@ -1096,6 +1102,23 @@ class BackupSupabaseTask:
         interval_min = int(getattr(config, f"{prefix}_INTERVAL", 0) or 0)
         interval_days = -(-interval_min // 1440)  # ceil
         return max(self._ARCHIVE_LAG_DEFAULT_DAYS, interval_days + 1, clm_lag or 0), None
+
+    @staticmethod
+    def _has_recent_local_raw(collector: str, window_days: int) -> bool:
+        """本機 LOCAL_DATA_DIR/<collector>/YYYY/MM/DD 在最近 window_days 天（台北日、不含今天）有原始檔。"""
+        base = Path(getattr(config, "LOCAL_DATA_DIR", "") or "") / collector
+        if not base.is_dir():
+            return False
+        today = datetime.now(TAIPEI_TZ).date()
+        for back in range(1, window_days + 1):
+            d = today - timedelta(days=back)
+            day_dir = base / f"{d:%Y}" / f"{d:%m}" / f"{d:%d}"
+            try:
+                if day_dir.is_dir() and any(day_dir.iterdir()):
+                    return True
+            except OSError:
+                continue
+        return False
 
     _CLM_ARCHIVE_POLICY_CACHE: dict[str, dict] | None = None
 
