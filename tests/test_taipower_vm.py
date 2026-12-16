@@ -103,6 +103,38 @@ def test_cron_block_minutes_and_timeouts():
     assert archive.split()[:2] == ["29", "3"]
 
 
+def test_archive_has_own_timeout_bounded_by_cron():
+    """歸檔不共用收集的 120s（12-12～12-15 連 4 晚逾時）；收集上限不變，歸檔上限短於 cron 外層。"""
+    assert runner.CHILD_TIMEOUT_SEC == 120
+    assert runner.ARCHIVE_TIMEOUT_SEC == 600
+    cron = (VM_DIR / "setup_cron.sh").read_text()
+    archive = next(line for line in cron.splitlines() if re.match(r"^[0-9*]", line) and "--archive" in line)
+    outer = int(re.search(r"timeout -k \d+ (\d+) ", archive).group(1))
+    assert runner.ARCHIVE_TIMEOUT_SEC < outer
+
+
+def test_spawn_uses_archive_timeout_only_for_archive(monkeypatch):
+    seen = []
+
+    def fake_run(cmd, timeout, check):
+        seen.append((cmd[-1], timeout))
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(runner.subprocess, "run", fake_run)
+    runner.spawn(["--_child-run", "power_taipower"])
+    runner.spawn(["--_child-archive"], timeout=runner.ARCHIVE_TIMEOUT_SEC)
+    assert seen == [("power_taipower", runner.CHILD_TIMEOUT_SEC), ("--_child-archive", runner.ARCHIVE_TIMEOUT_SEC)]
+
+
+def test_spawn_timeout_message_names_the_limit(monkeypatch, capsys):
+    def boom(cmd, timeout, check):
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    monkeypatch.setattr(runner.subprocess, "run", boom)
+    assert runner.spawn(["--_child-archive"], timeout=600) == runner.EXIT_FAILED
+    assert "超過 600s" in capsys.readouterr().out
+
+
 def test_setup_vm_never_overwrites_env():
     setup = (VM_DIR / "setup_vm.sh").read_text()
     assert 'if [ ! -f "$APP_DIR/.env" ]' in setup

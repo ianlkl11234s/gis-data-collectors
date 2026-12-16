@@ -19,6 +19,8 @@ collector_status 心跳、run ledger 與 S3 歸檔都跟 pulse-host 上完全相
 * ``*_ENABLED`` toggle 不影響本 runner（toggle 只有 pulse-host 的 registry/main.py 在看）；
   pulse-host 端要設 false 防雙跑。
 * 每個 collector 在獨立子行程跑；子行程上限 ``TAIPOWER_CHILD_TIMEOUT_SEC``（預設 120s；power 3 個請求各 REQUEST_TIMEOUT 30s）。
+  歸檔子行程另有上限 ``TAIPOWER_ARCHIVE_TIMEOUT_SEC``（預設 600s，cron 外層 900s）：每晚要重算保留目錄的 sha256，
+  VM 讀小檔慢，共用 120s 時 2026-12-12～12-15 連 4 晚逾時、清理沒跑到，目錄越積越多。
   cron 外層再包 timeout 280s（短於 5 分鐘間隔）；三支都卡滿時該輪被截斷、state 不更新，下一輪補跑。
 * 單一 app 級 flock：搶不到 lock 直接 exit 3，不排隊。
 * 任何一個 collector 回傳 error → exit 1（cron log 可見），且不更新 state，下一輪再試。
@@ -54,6 +56,7 @@ COLLECTORS: dict[str, tuple[str, str]] = {
 # 允許 cron 漂移／前一輪執行時間：elapsed ≥ interval × 0.9 即視為到期。
 DUE_FRACTION = 0.9
 CHILD_TIMEOUT_SEC = int(os.environ.get("TAIPOWER_CHILD_TIMEOUT_SEC", "120"))
+ARCHIVE_TIMEOUT_SEC = int(os.environ.get("TAIPOWER_ARCHIVE_TIMEOUT_SEC", "600"))
 
 EXIT_OK, EXIT_FAILED, EXIT_USAGE, EXIT_LOCKED = 0, 1, 2, 3
 
@@ -178,12 +181,13 @@ def child_archive() -> int:
     return EXIT_FAILED if result["archive"]["failed"] else EXIT_OK
 
 
-def spawn(args: list[str]) -> int:
+def spawn(args: list[str], timeout: int | None = None) -> int:
+    timeout = timeout or CHILD_TIMEOUT_SEC
     cmd = [sys.executable, str(Path(__file__).resolve()), *args]
     try:
-        return subprocess.run(cmd, timeout=CHILD_TIMEOUT_SEC, check=False).returncode
+        return subprocess.run(cmd, timeout=timeout, check=False).returncode
     except subprocess.TimeoutExpired:
-        print(f"[taipower_run] ✗ {' '.join(args)} 超過 {CHILD_TIMEOUT_SEC}s，已中止", flush=True)
+        print(f"[taipower_run] ✗ {' '.join(args)} 超過 {timeout}s，已中止", flush=True)
         return EXIT_FAILED
 
 
@@ -283,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
             print("[taipower_run] 另一個 run 仍持有 lock，本輪不執行", flush=True)
             return EXIT_LOCKED
         if args.archive:
-            return spawn(["--_child-archive"])
+            return spawn(["--_child-archive"], timeout=ARCHIVE_TIMEOUT_SEC)
         selected = plan(args.names, args.all_due, datetime.now(TAIPEI_TZ), load_state(state_path))
         print(f"[taipower_run] {datetime.now(TAIPEI_TZ):%F %T} 本輪：{selected or '（無到期）'}", flush=True)
         return run_collectors(selected, state_path)
