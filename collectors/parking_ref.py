@@ -88,6 +88,8 @@ class ParkingRefCollector(BaseCollector):
     interval_minutes = config.PARKING_REF_INTERVAL
     # TDX 抓 3 段路邊 + 8 城場外 + SA + Tourism，加上 upsert，給 10 分鐘 budget
     COLLECT_TIMEOUT = 600
+    # 沒有 writer transformer：由 base 補心跳。所有來源都失敗時 collect() 會 raise（COL-ZERO-2）
+    heartbeat_without_writer = True
 
     def __init__(self):
         super().__init__()
@@ -214,6 +216,12 @@ class ParkingRefCollector(BaseCollector):
 
         seg_rows = self._collect_segments(stats)
         lot_rows = self._collect_lots(stats)
+        if not seg_rows and not lot_rows:
+            # 個別城市失敗照舊吞（其餘照寫）；全部來源都沒拿到才算這輪失敗，
+            # 不再把「TDX 整個連不上」記成 0 筆成功（COL-ZERO-2）
+            errors = [v['error'] for d in (stats.get('segments_by_city', {}), stats.get('lots_by_source', {}))
+                      for v in d.values() if isinstance(v, dict) and 'error' in v]
+            raise RuntimeError(f"parking_ref 所有來源都沒有資料（失敗 {len(errors)} 個）: {errors[:3]}")
 
         # 交易性寫入：先在記憶體備妥所有 rows，再開連線 back-to-back upsert
         # （中間無 Python idle → 不會落入 idle_in_transaction_session_timeout）

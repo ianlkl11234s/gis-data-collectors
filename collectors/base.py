@@ -101,6 +101,7 @@ class BaseCollector(ABC):
         print(f"\n[{self.name}] 開始收集 ({timestamp.strftime('%H:%M:%S')})")
 
         writer_reported = False
+        collector_error_raised = False
         try:
             # 執行收集
             result = self.collect()
@@ -137,6 +138,9 @@ class BaseCollector(ABC):
             # 回傳 dict 即視為成功的相容語意。
             collector_error = result.get('_collector_error')
             if collector_error:
+                # writer 寫了幾筆時報的是成功心跳，要再覆寫成失敗：否則「寫了幾筆但同時帶錯誤」
+                # 的輪次在 collector_status 仍顯示成功（COL-ZERO-2）。0 筆時 writer 已報過失敗，不重複。
+                collector_error_raised = writer_reported and bool(result.get('data'))
                 raise RuntimeError(str(collector_error))
 
             if self.heartbeat_without_writer and self.supabase_writer and not writer_reported:
@@ -179,7 +183,7 @@ class BaseCollector(ABC):
                          interval_minutes=self.interval_minutes)
             # collect() 本身失敗時 writer 不會被呼叫，collector_status 原本完全不知道
             # （2026-10-21 news_events 連續失敗 4 天，表上仍是 consecutive_errors=0）。
-            if self.supabase_writer and not writer_reported:
+            if self.supabase_writer and (not writer_reported or collector_error_raised):
                 self.supabase_writer._report_heartbeat(self.name, False, 0, error_msg[:500])
 
             return {

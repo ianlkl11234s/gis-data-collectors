@@ -248,3 +248,86 @@ def test_pla_activity_list_error_redacted_in_saved_result(writer_with_mock_pool)
     saved = _saved_text(c)
     assert '_collector_error' in saved
     assert 'SECRET123' not in saved and 'SECRET123' not in str(stats)
+
+
+# ── COL-ZERO-2：寫了幾筆但帶錯誤、以及三支沒有 transformer 的收集器 ──
+
+def test_rows_written_with_collector_error_ends_on_failure_heartbeat(writer_with_mock_pool):  # noqa: F811
+    """部分城市失敗但仍寫入幾筆：writer 報成功後，base 要補一則失敗心跳，DB 最後狀態是失敗。"""
+    writer, _ = writer_with_mock_pool
+    from collectors.wic_pumb import WicPumbCollector
+    c = _prepare(WicPumbCollector, writer)
+    c.collect = MagicMock(return_value={'data': [{'x': 1}], '_collector_error': 'city B down'})
+    with patch.object(writer, 'write', return_value=True):
+        stats, hbs = _run(c, writer)
+    assert 'error' in stats
+    assert hbs == [(c.name, False, 0)]
+
+
+def test_parking_ref_all_sources_failed_is_failure(writer_with_mock_pool):  # noqa: F811
+    writer, _ = writer_with_mock_pool
+    import config
+    from collectors.parking_ref import ParkingRefCollector
+    c = _prepare(ParkingRefCollector, writer)
+    c._fetch = MagicMock(side_effect=requests.ConnectionError('tdx down'))
+    with patch.object(config, 'SUPABASE_DB_URL', 'postgres://x'), \
+            patch('collectors.parking_ref.connect_supabase') as conn:
+        stats, hbs = _run(c, writer)
+    assert 'error' in stats and not conn.called
+    assert hbs == [(c.name, False, 0)]
+
+
+def test_parking_ref_success_gets_base_heartbeat(writer_with_mock_pool):  # noqa: F811
+    writer, _ = writer_with_mock_pool
+    from collectors.parking_ref import ParkingRefCollector
+    c = _prepare(ParkingRefCollector, writer)
+    c.collect = MagicMock(return_value={'fetch_time': 't', 'data': [], 'lots_upserted': 3})
+    stats, hbs = _run(c, writer)
+    assert 'error' not in stats
+    assert hbs == [(c.name, True, 0)]
+
+
+def test_climate_bake_partial_success_heartbeat(writer_with_mock_pool):  # noqa: F811
+    writer, _ = writer_with_mock_pool
+    from collectors.global_climate.climate_bake import ClimateBakeCollector
+    c = _prepare(ClimateBakeCollector, writer)
+    c.collect = MagicMock(return_value={'baked': [{}], 'failed': [{'dataset': 'dust'}], 'ok_count': 1})
+    stats, hbs = _run(c, writer)
+    assert hbs == [(c.name, True, 0)]
+    c.collect = MagicMock(side_effect=RuntimeError('全部烤圖失敗'))
+    stats, hbs = _run(c, writer)
+    assert hbs == [(c.name, False, 0)]
+
+
+def _waste(writer, osrm_exc):
+    from collectors.waste_match import WasteMatchCollector, Trip
+    c = _prepare(WasteMatchCollector, writer)
+    c.target_days = None
+    c.cities = ['tainan']
+    trip = Trip(city='tainan', vehicle_no='A', route_id=None, trip_id=1,
+                started_at='s', ended_at='e', points=[object(), object()])
+    c._connect = MagicMock()
+    c._find_unmatched_trips = MagicMock(return_value=[trip])
+    c._record_attempt = MagicMock()
+    c._call_osrm = MagicMock(side_effect=osrm_exc)
+    return c
+
+
+@patch('collectors.waste_match.time.sleep')
+@patch('collectors.waste_match._chunks_with_overlap', return_value=[(0, ['p'])])
+def test_waste_match_osrm_unreachable_is_failure(_chunks, _sleep, writer_with_mock_pool):  # noqa: F811
+    writer, _ = writer_with_mock_pool
+    c = _waste(writer, requests.ConnectionError('osrm down'))
+    stats, hbs = _run(c, writer)
+    assert 'error' in stats
+    assert hbs == [(c.name, False, 0)]
+
+
+@patch('collectors.waste_match.time.sleep')
+@patch('collectors.waste_match._chunks_with_overlap', return_value=[(0, ['p'])])
+def test_waste_match_nomatch_is_still_success(_chunks, _sleep, writer_with_mock_pool):  # noqa: F811
+    writer, _ = writer_with_mock_pool
+    c = _waste(writer, RuntimeError('OSRM match failed: NoMatch'))
+    stats, hbs = _run(c, writer)
+    assert 'error' not in stats
+    assert hbs == [(c.name, True, 0)]
