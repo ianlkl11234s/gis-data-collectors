@@ -32,6 +32,33 @@ import config
 logger = logging.getLogger(__name__)
 
 
+@contextmanager
+def local_statement_timeout(conn, timeout_ms: int):
+    """在獨立 transaction 內先下 SET LOCAL statement_timeout，再執行區塊；成功 commit、失敗 rollback。
+
+    with-conn-timeout（2026-12-17）：走 6543 transaction pooler 時，連線啟動參數
+    `-c statement_timeout` 會被丟棄（AR-06），session 級 SET 又會殘留在共用連線、影響別人
+    （readonly leak 同一類坑）。唯一可靠的是 transaction 內的 set_config(..., true)。
+    autocommit 連線會在區塊期間暫時關掉 autocommit，結束後還原，所以區塊外（例如 SGP4 純 Python
+    計算）不會留著 idle transaction。區塊內的程式自己 commit 也可以（之後的 commit 是空操作），
+    但 commit 之後的語句就不再受這個 timeout 管，所以一個區塊只放一段工作。
+    """
+    restore_autocommit = conn.autocommit
+    if restore_autocommit:
+        conn.autocommit = False
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT set_config('statement_timeout', %s, true)", (str(int(timeout_ms)),))
+        yield conn
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    finally:
+        if restore_autocommit:
+            conn.autocommit = True
+
+
 def connect_supabase(autocommit: bool = True,
                      statement_timeout_ms: int | None = None):
     """建立保護完整的 Supabase psycopg2 連線。

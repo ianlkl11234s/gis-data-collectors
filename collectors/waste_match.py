@@ -23,6 +23,8 @@ from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Optional
 
 import psycopg2
+
+from storage.db import local_statement_timeout
 from storage.bulk import execute_values  # 固定形狀批次寫入（鐵則 R5）
 import requests
 
@@ -31,6 +33,8 @@ from .base import BaseCollector, TAIPEI_TZ
 
 
 HTTP_TIMEOUT = (5, 30)
+# 每段 DB 工作的 transaction 內 statement_timeout（SET LOCAL；pooler 會丟掉連線啟動參數）
+STATEMENT_TIMEOUT_MS = 120_000
 STATUS_CHARS = {
     'collecting': 'c',
     'returning': 'r',
@@ -327,7 +331,8 @@ class WasteMatchCollector(BaseCollector):
         ORDER BY g.started_at
         LIMIT %(max_trips)s;
         """
-        with conn.cursor() as cur:
+        # 查完就結束 transaction：之後呼叫 OSRM 的幾分鐘不留 idle transaction（with-conn-timeout）
+        with local_statement_timeout(conn, STATEMENT_TIMEOUT_MS), conn.cursor() as cur:
             cur.execute(sql, {
                 'target_day': target_day.isoformat(),
                 'cities': self.cities,
@@ -470,9 +475,8 @@ class WasteMatchCollector(BaseCollector):
          ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326),
          %s, %s, %s, NOW())
         """
-        with conn.cursor() as cur:
+        with local_statement_timeout(conn, STATEMENT_TIMEOUT_MS), conn.cursor() as cur:
             execute_values(cur, sql, values, template=template, page_size=100)
-        conn.commit()
         return len(segments)
 
     def _record_attempt(
@@ -499,7 +503,7 @@ class WasteMatchCollector(BaseCollector):
             success = EXCLUDED.success,
             reason = EXCLUDED.reason;
         """
-        with conn.cursor() as cur:
+        with local_statement_timeout(conn, STATEMENT_TIMEOUT_MS), conn.cursor() as cur:
             cur.execute(sql, (
                 target_day,
                 trip.city,
@@ -508,7 +512,6 @@ class WasteMatchCollector(BaseCollector):
                 success,
                 reason,
             ))
-        conn.commit()
 
     def _match_trip(self, trip: Trip) -> Iterable[tuple[list[MatchedSegment], bool]]:
         for chunk_seq, chunk in _chunks_with_overlap(trip.points, config.WASTE_MATCH_MAX_POINTS):
