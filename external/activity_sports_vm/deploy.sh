@@ -13,7 +13,7 @@ OUT_DIR=${2:-/tmp}
 REPO_ROOT=$(git rev-parse --show-toplevel)
 HERE="$REPO_ROOT/external/activity_sports_vm"
 # worktree 在 data-collectors/.worktrees/<name>/ 底下時，analytics 在主 checkout 的上一層
-MAIN_ROOT=$(cd "$(git -C "$REPO_ROOT" rev-parse --git-common-dir)/.." && pwd)
+MAIN_ROOT=$(cd "$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)
 ANALYTICS_REPO=${ANALYTICS_REPO:-"$(dirname "$MAIN_ROOT")/taipei-gis-analytics"}
 
 if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then

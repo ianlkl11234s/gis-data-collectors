@@ -65,7 +65,9 @@ crontab 區塊不加 `SHELL`／`PATH` 行，包裝腳本全用絕對路徑。06:
 | HiCloud VM（經包裝腳本、MemoryMax 250M），2026-12-17 01:19 手動跑 | **134.8 MB**（`/usr/bin/time -v`）| 332 秒 |
 | HiCloud VM weekly（只印）| 23 MB | 0.6 秒 |
 
-VM 部署前 MemAvailable 394／348 MB（兩次量），手動跑期間最低 293 MB，跑完 313–370 MB。磁碟：程式＋vendor 約 11 MB、資料約 50 MB，
+VM 部署前 MemAvailable 394／348 MB（兩次量），手動跑期間最低 293 MB，跑完 313–370 MB。
+⚠ 近幾天 07:00 健康報告的 MemAvailable 是 239–285 MB（tdcs 下載期間），常低於門檻 250 MB，06:30 那輪可能被跳過
+（`daily.log` 會有「記憶體不足」）。要調門檻（`ACTIVITY_VM_MIN_MEM_AVAILABLE_MB`）或改時段，由站主決定。磁碟：程式＋vendor 約 11 MB、資料約 50 MB，
 之後每天約 0.9 MB（raw 0.7 MB 留 14 天、snapshot 0.15 MB、output 0.3 MB）。
 
 ## 部署
@@ -120,6 +122,10 @@ diff /root/crontab.bak_<日期>_activity <(crontab -l)                    # 只�
 兩個都有值時包裝腳本才帶 `--send --mark-notified`，並以 `SLACK_CHANNEL_DAILY=$ACTIVITY_SLACK_CHANNEL` 傳給 analytics 的通知腳本；
 任何地方原有的 `SLACK_CHANNEL_DAILY` 都會先被清掉，不會誤發到日報頻道。未啟用時 log 裡 `[dry-run] … 會送到頻道 pulse-日報` 那行是
 通知腳本的預設文字，實際不會發送。`pulse-secret-run vm-env-sync` 的允許清單沒有 `SLACK_BOT_TOKEN`，token 由站主填入。
+
+⚠ 週報裡「要送 Google」的指令是寫給 Mac 的 analytics 根目錄，但待查清單來自 **VM 的字典**。部署後 Mac 與 VM 各有一份
+`places.sqlite` 各自演進；`import-results` 以 `places.id` 對列，把 VM 匯出的批次結果匯回 Mac 的字典（或反過來）可能對到別筆。
+正本與回灌方式定案前，不要跨機器匯入。
 
 ## 部署後確認
 
