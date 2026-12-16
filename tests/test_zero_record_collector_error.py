@@ -321,6 +321,8 @@ def test_waste_match_osrm_unreachable_is_failure(_chunks, _sleep, writer_with_mo
     stats, hbs = _run(c, writer)
     assert 'error' in stats
     assert hbs == [(c.name, False, 0)]
+    # 連不上的趟次不寫 attempt，下輪會重試
+    c._record_attempt.assert_not_called()
 
 
 @patch('collectors.waste_match.time.sleep')
@@ -331,3 +333,4 @@ def test_waste_match_nomatch_is_still_success(_chunks, _sleep, writer_with_mock_
     stats, hbs = _run(c, writer)
     assert 'error' not in stats
     assert hbs == [(c.name, True, 0)]
+    c._record_attempt.assert_called_once()

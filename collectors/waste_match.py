@@ -559,7 +559,10 @@ class WasteMatchCollector(BaseCollector):
                     totals['matched_trips_seen'] += 1
                     before = day_stats['segments']
                     trip_skipped = 0
+                    unreachable_before = self._osrm_unreachable
+                    trip_chunks = 0
                     for segments, skipped in self._match_trip(trip):
+                        trip_chunks += 1
                         chunks_tried += 1
                         if segments:
                             day_stats['segments'] += self._insert_segments(conn, target_day, segments)
@@ -569,7 +572,11 @@ class WasteMatchCollector(BaseCollector):
                         trip_skipped += 1
                     day_stats['skipped_chunks'] += trip_skipped
 
-                    # 不論成功失敗都寫 attempt，避免下輪 NoMatch / low-confidence trip 重複跑
+                    # 這趟每一段都是 OSRM 連不上：不寫 attempt，下輪會重試（寫了就被 _find_unmatched_trips 永久排除）
+                    if trip_chunks and self._osrm_unreachable - unreachable_before == trip_chunks:
+                        continue
+
+                    # 其餘不論成功失敗都寫 attempt，避免下輪 NoMatch / low-confidence trip 重複跑
                     success = day_stats['segments'] > before
                     reason = None if success else (
                         'no_segments_or_low_confidence' if trip_skipped > 0 else 'no_match_attempt_made'
