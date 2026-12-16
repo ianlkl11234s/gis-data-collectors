@@ -302,7 +302,8 @@ def test_climate_bake_partial_success_heartbeat(writer_with_mock_pool):  # noqa:
 def _waste(writer, osrm_exc):
     from collectors.waste_match import WasteMatchCollector, Trip
     c = _prepare(WasteMatchCollector, writer)
-    c.target_days = None
+    from datetime import date
+    c.target_days = [date(2026, 12, 16)]
     c.cities = ['tainan']
     trip = Trip(city='tainan', vehicle_no='A', route_id=None, trip_id=1,
                 started_at='s', ended_at='e', points=[object(), object()])
