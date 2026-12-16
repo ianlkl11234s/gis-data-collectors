@@ -570,7 +570,15 @@ class TestLlmProviders:
         with pytest.raises(NewsAnnotationError, match='OPENROUTER_API_KEY unavailable'):
             collector._validate_llm_config()
 
-    def test_gemini_path_remains_default_provider(self, monkeypatch, gazetteer):
+    def test_default_provider_is_openrouter(self, monkeypatch):
+        """SEC-16：Gemini 金鑰 2026-12-14 失效，未設定 provider 時不可退回 gemini。"""
+        collector = self._collector()
+        monkeypatch.delattr(config, 'NEWS_EVENTS_LLM_PROVIDER', raising=False)
+        assert collector._llm_provider() == 'openrouter'
+        src = open(config.__file__, encoding='utf-8').read()
+        assert "os.getenv('NEWS_EVENTS_LLM_PROVIDER', 'openrouter')" in src
+
+    def test_gemini_path_still_works_when_selected(self, monkeypatch, gazetteer):
         collector = self._collector()
         response = Mock()
         response.text = json.dumps([_annotation()])
@@ -826,6 +834,8 @@ class TestContentRejectionSplit:
 
     def test_blocked_item_is_sent_alone_then_parked(self, pending_env, tmp_path, monkeypatch):
         monkeypatch.setattr(news_events, 'LLM_BATCH_SIZE', 15)
+        # 測「沒有備援模型」時的停放；備援模型見 TestContentRejectionFallback（預設 provider 改 openrouter，SEC-16）
+        monkeypatch.setattr(config, 'NEWS_EVENTS_OPENROUTER_FALLBACK_MODEL', '', raising=False)
         per_round = []
         for n in range(5):
             # RSS 一直掛著被擋的那一則，另外每輪都有新的一則
@@ -866,6 +876,7 @@ class TestContentRejectionSplit:
         monkeypatch.setattr(news_events, 'LLM_BATCH_SIZE', 15)
         monkeypatch.setattr(news_events, 'LLM_BATCH_SLEEP', 0)
         monkeypatch.setattr(news_events, 'LLM_SPLIT_CALLS_MAX', 10)
+        monkeypatch.setattr(config, 'NEWS_EVENTS_OPENROUTER_FALLBACK_MODEL', '', raising=False)
         collector = NewsEventsCollector.__new__(NewsEventsCollector)
         collector._llm_extract_batch = Mock(side_effect=lambda b, g: (_ for _ in ()).throw(_inspection_error()))
         with pytest.raises(NewsAnnotationError):

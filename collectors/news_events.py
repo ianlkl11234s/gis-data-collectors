@@ -687,7 +687,7 @@ class NewsEventsCollector(BaseCollector):
 
     @staticmethod
     def _llm_provider() -> str:
-        provider = str(getattr(config, 'NEWS_EVENTS_LLM_PROVIDER', 'gemini') or '').strip().lower()
+        provider = str(getattr(config, 'NEWS_EVENTS_LLM_PROVIDER', 'openrouter') or '').strip().lower()
         if provider not in ('gemini', 'openrouter'):
             raise RuntimeError("NEWS_EVENTS_LLM_PROVIDER must be gemini or openrouter")
         return provider

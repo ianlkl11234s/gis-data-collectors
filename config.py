@@ -851,7 +851,7 @@ WASTE_MATCH_MIN_CONFIDENCE = float(os.getenv('WASTE_MATCH_MIN_CONFIDENCE', '0.35
 # 新聞事件 LLM 地點抽取（預設 Gemini；OpenRouter 為顯式 opt-in）
 GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
 GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-3.1-flash-lite-preview')
-NEWS_EVENTS_LLM_PROVIDER = os.getenv('NEWS_EVENTS_LLM_PROVIDER', 'gemini').strip().lower()
+NEWS_EVENTS_LLM_PROVIDER = os.getenv('NEWS_EVENTS_LLM_PROVIDER', 'openrouter')  # SEC-16：Gemini 金鑰 2026-12-14 已失效.strip().lower()
 NEWS_EVENTS_OPENROUTER_MODEL = os.getenv(
     'NEWS_EVENTS_OPENROUTER_MODEL', 'qwen/qwen3.7-flash'
 )
