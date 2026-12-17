@@ -3,7 +3,7 @@
 > VM 位址與登入帳號不放在公開 repo：`<VM_HOST>`、`<帳號>` 見私人筆記。
 > 狀態：2026-12-17 站主同意後部署（analytics `c85662bb2a0027ec6a25982fa274977135301636`，PR #626 合併點），cron 已裝。
 > 12-17 第二輪：daily 改 05:13、週一 09:00 字典備份 S3＋待查通知、Mac 每週一 10:30 拉回字典、登記健康報告。
-> 週報 Slack：頻道 `pulse-活動收集`，**token 尚未放上 VM**（VM 上沒有任何 app 有這個 key，見「Slack」）。
+> 週報 Slack：頻道 `pulse-活動收集`（ID `C0CU2R52JBS`，寫在 activity.conf）；token 由站主 12-17 用 push_slack_token.sh 推上 VM，測試訊息 ok。
 
 ## 是什麼
 
@@ -126,15 +126,17 @@ diff /root/crontab.bak_<日期>_activity <(crontab -l)                    # 只�
 | `S3_*` | 環境檔 | 字典備份用，`pulse-secret-run vm-env-sync --src er-hospital` 同步 |
 | `ACTIVITY_SOURCES` | 環境檔 | 選填，只跑部分來源 |
 
+activity.conf 在環境檔之後載入，所以環境檔裡就算有空白的 `ACTIVITY_SLACK_CHANNEL=`，也以 activity.conf 為準。
 頻道與 token 都有值時包裝腳本才帶 `--send --mark-notified`，並以 `SLACK_CHANNEL_DAILY=$ACTIVITY_SLACK_CHANNEL` 傳給 analytics 的通知腳本；
 任何地方原有的 `SLACK_CHANNEL_DAILY` 都會先被清掉，不會誤發到日報頻道。未啟用時 log 裡 `[dry-run] … 會送到頻道 pulse-日報` 那行是
 通知腳本的預設文字，實際不會發送。
 
 token 放法：VM 上沒有任何 app 有 `SLACK_BOT_TOKEN`（12-17 用 vm-env-sync 試過 11 個 app 都沒有），所以由站主在 Mac 跑
-`bash external/activity_sports_vm/push_slack_token.sh`（從 data-collectors 環境檔讀，值只走 ssh 標準輸入，不印）。之後：
+`bash external/activity_sports_vm/push_slack_token.sh`（依序找本機幾個 repo 的環境檔，都沒有就讀剪貼簿；值只走 ssh 標準輸入，不印）。之後：
 
 ```bash
-/opt/activity-sports/run_activity_sports.sh slack-lookup pulse-活動收集   # 印頻道 ID（不印 token）
+/opt/activity-sports/run_activity_sports.sh slack-lookup pulse-活動收集   # 印頻道 ID（需 channels:read；目前 bot 沒有此權限會回 missing_scope）
+# 沒有 channels:read 時：先把 ACTIVITY_SLACK_CHANNEL 設成頻道名跑 slack-test，回應裡的 channel= 就是 ID，再改回 ID
 sed -i -E 's/^ACTIVITY_SLACK_CHANNEL=.*/ACTIVITY_SLACK_CHANNEL=<頻道 ID>/' /opt/activity-sports/activity.conf
 /opt/activity-sports/run_activity_sports.sh slack-test                   # 測試訊息：說明一行＋待查摘要，不記通知時間
 ```
