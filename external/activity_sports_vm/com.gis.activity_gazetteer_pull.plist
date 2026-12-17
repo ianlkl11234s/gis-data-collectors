@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  macOS launchd：每週一 10:30 把 VM 的地點字典（S3 places_latest.sqlite）拉到 analytics 主 checkout 的 data/gazetteer/places.sqlite。
+  VM 每週一 09:00 備份（run_activity_sports.sh weekly）；地點字典以 VM 為正本（2026-12-17 站主決定）。
+  覆蓋前把舊檔備份成 places.sqlite.bak_<時間>；sha256 與 integrity_check 不過就不覆蓋。金鑰由 pulse-secret-run 讀，不經過本檔。
+
+  安裝：
+    cp external/activity_sports_vm/com.gis.activity_gazetteer_pull.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.gis.activity_gazetteer_pull.plist
+    launchctl kickstart gui/$(id -u)/com.gis.activity_gazetteer_pull      # 立即跑一次
+    tail ~/Library/Logs/gis-activity-gazetteer-pull.log
+  移除：
+    launchctl bootout gui/$(id -u)/com.gis.activity_gazetteer_pull
+
+  Mac 睡眠時不會跑，醒來後 launchd 補跑一次（StartCalendarInterval 預設行為）。
+  launchd 的 PATH 只有系統目錄，/usr/bin/python3 沒有 boto3，所以明寫 Homebrew 的 python3。
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.gis.activity_gazetteer_pull</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/opt/homebrew/bin/python3</string>
+        <string>/Users/migu/.local/bin/pulse-secret-run</string>
+        <string>activity-gazetteer-pull</string>
+    </array>
+
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Weekday</key>
+        <integer>1</integer>
+        <key>Hour</key>
+        <integer>10</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/Users/migu/Library/Logs/gis-activity-gazetteer-pull.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/migu/Library/Logs/gis-activity-gazetteer-pull.log</string>
+
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>

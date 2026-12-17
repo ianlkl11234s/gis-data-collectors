@@ -328,6 +328,31 @@ DEFAULT_TARGETS: list[dict] = [
         "expected_interval_min": 1440,
         "max_success_age_min": 1440,
     },
+    # activity-sports（2026-12-17）：運動賽事每日管線 05:13，run_activity_sports.sh 每輪寫「daily: ok」或「daily: FAILED」，
+    # 記憶體不足／上一輪還在跑會寫 WARNING 並跳過。看 48 小時：連續 2 天沒有 ok → 紅燈；24 小時內有失敗或跳過 → 黃燈。
+    {
+        "name": "activity_sports_daily",
+        "log_path": "/var/log/activity-sports/daily.log",
+        "data_dir": "/var/lib/activity-sports/data",
+        "run_pattern": r"\[(?:INFO|ERROR)\] daily: (?:ok|FAILED)|\[WARNING\] (?:記憶體不足|daily：上一輪還在跑)",
+        "success_pattern": r"\[INFO\] daily: ok",
+        "warn_pattern": r"\[ERROR\] daily: FAILED|\[WARNING\] (?:記憶體不足|daily：上一輪還在跑)",
+        "window_h": 48,
+        "expected_interval_min": 1440,
+        "max_success_age_min": 2880,
+    },
+    # 地點字典每週一 09:00 備份到 S3（weekly 模式第一步）
+    {
+        "name": "activity_sports_gazetteer_backup",
+        "log_path": "/var/log/activity-sports/weekly.log",
+        "data_dir": "/var/lib/activity-sports/data/gazetteer",
+        "run_pattern": r"\[(?:INFO|ERROR)\] backup: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] backup: ok",
+        "warn_pattern": r"\[ERROR\] backup: FAILED",
+        "window_h": 192,
+        "expected_interval_min": 10080,
+        "max_success_age_min": 11520,
+    },
 ]
 
 
@@ -519,12 +544,21 @@ def freshness_alerts(targets: list[dict], collectors: dict[str, dict], now: date
             continue
         last = c.get("last_success_at")
         if not last:
-            alerts.append(f"{t['name']} 過去 24 小時沒有任何成功紀錄（要求 {limit} 分鐘內）")
+            alerts.append(f"{t['name']} 過去 {t.get('window_h', 24)} 小時沒有任何成功紀錄（要求 {limit} 分鐘內）")
             continue
         age = (now - datetime.fromisoformat(last)).total_seconds() / 60
         if age > limit:
             alerts.append(f"{t['name']} 已 {age:.0f} 分鐘沒有成功紀錄（> {limit}）")
     return alerts
+
+
+def warn_line_warnings(collectors: dict[str, dict]) -> list[str]:
+    """target 設了 warn_pattern：24 小時內有失敗或跳過的行 → 黃燈（成功行之外的異常也要看得到）。"""
+    out: list[str] = []
+    for name, c in collectors.items():
+        if c.get("warn_24h"):
+            out.append(f"{name} 24 小時內有 {c['warn_24h']} 筆失敗或跳過：{c.get('last_warn') or ''}")
+    return out
 
 
 def load_targets() -> list[dict]:
@@ -604,7 +638,7 @@ def _read_lines(path: Path) -> list[str]:
 
 
 def analyze_log(log_path: str, success_pattern: str, run_pattern: str | None = None,
-                now: datetime | None = None) -> dict:
+                now: datetime | None = None, window_h: int = 24, warn_pattern: str | None = None) -> dict:
     """統計過去 24h 的 runs / success / last_success / last_count。
 
     若 VM 設了 logrotate（_vm_template/logrotate.example：daily + copytruncate），
@@ -615,7 +649,12 @@ def analyze_log(log_path: str, success_pattern: str, run_pattern: str | None = N
     if not p.exists():
         return {"error": "log file not found"}
 
-    cutoff = (now or datetime.now(TAIPEI_TZ)) - timedelta(hours=24)
+    now_ts = now or datetime.now(TAIPEI_TZ)
+    cutoff = now_ts - timedelta(hours=window_h)
+    warn_cutoff = now_ts - timedelta(hours=24)
+    warn_re = re.compile(warn_pattern) if warn_pattern else None
+    warns = 0
+    last_warn = None
     runs = 0
     successes = 0
     last_success_at = None
@@ -645,6 +684,9 @@ def analyze_log(log_path: str, success_pattern: str, run_pattern: str | None = N
                 earliest_ts = ts
             if run_re.search(line):
                 runs += 1
+            if warn_re and ts >= warn_cutoff and warn_re.search(line):
+                warns += 1
+                last_warn = redact_secrets(line.strip())[:200]
             sm = success_re.search(line)
             if sm:
                 successes += 1
@@ -661,6 +703,8 @@ def analyze_log(log_path: str, success_pattern: str, run_pattern: str | None = N
         "last_count": last_count,
         # 24h 窗內解析到的最早一行：遠晚於 cutoff 代表 log 被截斷／輪替，runs 會偏低
         "earliest_log_at": earliest_ts.isoformat() if earliest_ts else None,
+        **({"window_h": window_h} if window_h != 24 else {}),
+        **({"warn_24h": warns, "last_warn": last_warn} if warn_re else {}),
     }
 
 
@@ -720,7 +764,8 @@ def build_snapshot() -> dict:
     collectors_report: dict[str, dict] = {}
     outbound_report: dict[str, dict] = {}
     for t in targets:
-        c = analyze_log(t["log_path"], t["success_pattern"], t.get("run_pattern"))
+        c = analyze_log(t["log_path"], t["success_pattern"], t.get("run_pattern"),
+                        window_h=t.get("window_h", 24), warn_pattern=t.get("warn_pattern"))
         c["snapshot_dir_mb"] = dir_size_mb(t["data_dir"])
         c["expected_interval_min"] = t.get("expected_interval_min")
         collectors_report[t["name"]] = c
@@ -736,6 +781,7 @@ def build_snapshot() -> dict:
     alerts.extend(mem_alerts)
     warnings.extend(mem_warnings)
     alerts.extend(freshness_alerts(targets, collectors_report))
+    warnings.extend(warn_line_warnings(collectors_report))
     return {
         "host": os.environ.get("VM_HOSTNAME") or socket.gethostname(),
         "generated_at": datetime.now(TAIPEI_TZ).isoformat(),
