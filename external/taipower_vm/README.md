@@ -40,6 +40,7 @@ runner 細節（空殼 package、子行程、flock、buffer flush、fail-closed�
 | `29 3 * * *` | `--archive`：`tasks/archive.py`，前一天以前的日期目錄 → `s3://…/<collector>/archives/YYYY-MM-DD.tar.gz`，receipt 驗證後刪除超過 `ARCHIVE_RETENTION_DAYS` 的本地目錄 |
 
 - 子行程上限 `TAIPOWER_CHILD_TIMEOUT_SEC`（預設 120s），整輪外層 `timeout 280`（短於 5 分鐘）＋`nice -n 10`。
+- 歸檔子行程上限 `TAIPOWER_ARCHIVE_TIMEOUT_SEC`（預設 600s），cron 外層 `timeout 900`；不再共用收集的 120s（2026-12-12～12-15 曾連 4 晚逾時）。
 - 分鐘 :01／:06／…／:56 避開 ship（:00）、isohe（:x8）、immigration（:07）、:13、:27；fire119 每分鐘都跑，避不開但本 runner 每輪只有 1～5 個小請求。
 - 歸檔與收集共用 lock；歸檔那幾分鐘的收集輪次會 exit 3 跳過，下一輪補跑。
 
