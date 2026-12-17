@@ -36,7 +36,7 @@ done
 test -s "$APP/pipelines/activity/notify_pending_slack.py"
 test -s "$APP/src/activity_sourcing/gazetteer.py"
 
-for f in run_activity_sports.sh setup_vm.sh setup_cron.sh logrotate.conf .env.example README.md; do
+for f in run_activity_sports.sh backup_gazetteer.py slack_tools.py setup_vm.sh setup_cron.sh logrotate.conf .env.example README.md; do
   cp "$HERE/$f" "$APP/$f"
 done
 REV=$(git -C "$REPO_ROOT" rev-parse --short HEAD)

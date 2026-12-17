@@ -2,7 +2,8 @@
 
 > VM 位址與登入帳號不放在公開 repo：`<VM_HOST>`、`<帳號>` 見私人筆記。
 > 狀態：2026-12-17 站主同意後部署（analytics `c85662bb2a0027ec6a25982fa274977135301636`，PR #626 合併點），cron 已裝。
-> 週報 Slack 尚未啟用（頻道名與 token 待站主設定，見「Slack」）。
+> 12-17 第二輪：daily 改 05:13、週一 09:00 字典備份 S3＋待查通知、Mac 每週一 10:30 拉回字典、登記健康報告。
+> 週報 Slack：頻道 `pulse-活動收集`，**token 尚未放上 VM**（VM 上沒有任何 app 有這個 key，見「Slack」）。
 
 ## 是什麼
 
@@ -39,23 +40,28 @@ VM 版一律 `--skip-offline-address`（不載入 tw-address-geocoder 的 455k �
 
 | cron（Asia/Taipei） | 動作 |
 |---|---|
-| `30 6 * * *` | `run_activity_sports.sh daily`：每日管線，之後清理本地保留期限 |
-| `0 9 * * 1` | `run_activity_sports.sh weekly`：待查通知；頻道與 token 都有值才送 Slack，否則只寫 log |
+| `13 5 * * *` | `run_activity_sports.sh daily`：每日管線，之後清理本地保留期限 |
+| `0 9 * * 1` | `run_activity_sports.sh weekly`：① 地點字典備份到 S3 ② 待查通知（頻道與 token 都有值才送 Slack，否則只寫 log）|
 
-crontab 區塊不加 `SHELL`／`PATH` 行，包裝腳本全用絕對路徑。06:11 起 freeway-tisv 的 tdcs 下載會跑到約 08:40（網路為主），
-06:30 與它重疊；本管線 CPU 很輕（本機實測 5.5 秒 CPU／334 秒牆鐘），記憶體有上限與門檻保護。
+crontab 區塊不加 `SHELL`／`PATH` 行，包裝腳本全用絕對路徑。
+
+為什麼是 05:13（2026-12-17 依 crontab 與各 log 的實際起訖）：00:53 moa（約 1 分鐘）、01:17–01:33 motc20、03:00–03:45 各 app 歸檔、
+週一 04:30 pulse-detect、06:11–08:40 freeway tdcs 下載。07:00 健康報告的 MemAvailable 近幾天是 239–285 MB，正是 tdcs 期間；
+沒有大工作時量到 340–394 MB（01:08、01:18、09:30、10:2x）。05:13 在歸檔之後、tdcs 之前，且完成需 2–6 分鐘，一定在 06:11 前結束。
+VM 沒有記憶體時序紀錄（無 sysstat），所以 daily 每輪開頭把 MemAvailable 寫進 log（`daily 啟動時 MemAvailable N MB`），
+累積一兩週後可再確認；門檻維持 250 MB。
 
 | 防護 | 做法 |
 |---|---|
 | 單例 | `flock -n`，搶不到 exit 3 並寫 WARNING |
 | 記憶體門檻 | daily 啟動讀 `/proc/meminfo`：MemAvailable < `ACTIVITY_VM_MIN_MEM_AVAILABLE_MB`（預設 250）就跳過本輪，exit 4 |
 | 記憶體上限 | `systemd-run --scope -p MemoryMax=250M -p MemorySwapMax=0`（`ACTIVITY_VM_MEM_MAX_MB`）|
-| 逾時 | daily `timeout -k 60 1800`、weekly `timeout -k 30 300` |
-| 低優先 | `nice -n 10`、daily 加 `ionice -c3` |
-| 日誌 | 每輪一行 `daily: ok（N 秒）` 或 `daily: FAILED rc=…` |
+| 逾時 | daily `timeout -k 60 1800`、backup `600`、weekly 通知 `300`（都帶 `-k 60`）|
+| 低優先 | `nice -n 10`、`ionice -c3` |
+| 日誌 | 每步一行 `<daily／backup／weekly>: ok（N 秒）` 或 `…: FAILED rc=…`；健康報告看這幾行 |
 | 本地保留 | 原始快照 `raw/<日期>/` 14 天、每日 diff 快照 `snapshots/` 180 天、output 逐日檔（`changes_／review_／run_report_／venue_*_<日期>`）90 天；`latest*`、狀態檔、字典不刪。以上可用環境檔覆寫 |
 
-沒有 S3 歸檔（既有範本的 S3 是 collector 原始資料歸檔；本 app 不新增 S3 路徑）。
+S3 只放地點字典的每週備份（見「地點字典同步」）；原始快照與輸出不上 S3。
 
 ## 資源預算（實測）
 
@@ -66,8 +72,7 @@ crontab 區塊不加 `SHELL`／`PATH` 行，包裝腳本全用絕對路徑。06:
 | HiCloud VM weekly（只印）| 23 MB | 0.6 秒 |
 
 VM 部署前 MemAvailable 394／348 MB（兩次量），手動跑期間最低 293 MB，跑完 313–370 MB。
-⚠ 近幾天 07:00 健康報告的 MemAvailable 是 239–285 MB（tdcs 下載期間），常低於門檻 250 MB，06:30 那輪可能被跳過
-（`daily.log` 會有「記憶體不足」）。要調門檻（`ACTIVITY_VM_MIN_MEM_AVAILABLE_MB`）或改時段，由站主決定。磁碟：程式＋vendor 約 11 MB、資料約 50 MB，
+12-17 06:30 第一次由 cron 跑：ok，131 秒（biji 狀態已接續，比首跑快）。磁碟：程式＋vendor 約 11 MB、資料約 50 MB，
 之後每天約 0.9 MB（raw 0.7 MB 留 14 天、snapshot 0.15 MB、output 0.3 MB）。
 
 ## 部署
@@ -84,11 +89,12 @@ scp /tmp/activity-sports-seed-<日期>.tar.gz <帳號>@<VM_HOST>:/tmp/activity-s
 # VM
 rm -rf /tmp/activity-sports /tmp/activity-sports-seed
 tar -xzf /tmp/activity-sports.tar.gz -C /tmp && tar -xzf /tmp/activity-sports-seed.tar.gz -C /tmp
-bash /tmp/activity-sports/setup_vm.sh      # 逐檔 sha256 比對、裝程式與 vendor、只放 VM 還沒有的種子、logrotate、.env 範本
+bash /tmp/activity-sports/setup_vm.sh      # 逐檔 sha256 比對、裝程式與 vendor、只放 VM 還沒有的種子、logrotate、環境檔範本、activity.conf
 ```
 
 種子讓 VM 從 Mac 的現況接續：第一次跑的 diff 只有真正新增（2026-12-17 為 11 筆），不會把 1,069 場當新增。
-`changed` 會有約 930 筆，幾乎全是 `status_evidence` 裡的「今天 YYYY-MM-DD」日期字串每天變（analytics 程式行為，與部署無關）。
+`changed` 會有約 930 筆，幾乎全是 `status_evidence` 裡的「今天 YYYY-MM-DD」日期字串每天變；analytics PR #634 修正後
+（比對時忽略這段日期）同一組資料是 changed 2 筆。PR 合併後用新 SHA 重新打包。
 
 ### 驗證 → 裝 cron
 
@@ -113,22 +119,56 @@ diff /root/crontab.bak_<日期>_activity <(crontab -l)                    # 只�
 
 ## Slack（週報）
 
-| 環境檔 `/opt/activity-sports/.env`（chmod 600） | 說明 |
-|---|---|
-| `ACTIVITY_SLACK_CHANNEL` | 頻道名；空白＝不發 |
-| `SLACK_BOT_TOKEN` | bot token；空白＝不發 |
-| `ACTIVITY_SOURCES` | 選填，只跑部分來源 |
+| 設定 | 位置 | 說明 |
+|---|---|---|
+| `SLACK_BOT_TOKEN` | 環境檔 `/opt/activity-sports/.env`（chmod 600）| bot token；空白＝不發 |
+| `ACTIVITY_SLACK_CHANNEL` | `/opt/activity-sports/activity.conf`（非祕密，部署不覆蓋）| 頻道 **ID**；空白＝不發 |
+| `S3_*` | 環境檔 | 字典備份用，`pulse-secret-run vm-env-sync --src er-hospital` 同步 |
+| `ACTIVITY_SOURCES` | 環境檔 | 選填，只跑部分來源 |
 
-兩個都有值時包裝腳本才帶 `--send --mark-notified`，並以 `SLACK_CHANNEL_DAILY=$ACTIVITY_SLACK_CHANNEL` 傳給 analytics 的通知腳本；
+頻道與 token 都有值時包裝腳本才帶 `--send --mark-notified`，並以 `SLACK_CHANNEL_DAILY=$ACTIVITY_SLACK_CHANNEL` 傳給 analytics 的通知腳本；
 任何地方原有的 `SLACK_CHANNEL_DAILY` 都會先被清掉，不會誤發到日報頻道。未啟用時 log 裡 `[dry-run] … 會送到頻道 pulse-日報` 那行是
-通知腳本的預設文字，實際不會發送。`pulse-secret-run vm-env-sync` 的允許清單沒有 `SLACK_BOT_TOKEN`，token 由站主填入。
+通知腳本的預設文字，實際不會發送。
 
-⚠ 週報裡「要送 Google」的指令是寫給 Mac 的 analytics 根目錄，但待查清單來自 **VM 的字典**。部署後 Mac 與 VM 各有一份
-`places.sqlite` 各自演進；`import-results` 以 `places.id` 對列，把 VM 匯出的批次結果匯回 Mac 的字典（或反過來）可能對到別筆。
-正本與回灌方式定案前，不要跨機器匯入。
+token 放法：VM 上沒有任何 app 有 `SLACK_BOT_TOKEN`（12-17 用 vm-env-sync 試過 11 個 app 都沒有），所以由站主在 Mac 跑
+`bash external/activity_sports_vm/push_slack_token.sh`（從 data-collectors 環境檔讀，值只走 ssh 標準輸入，不印）。之後：
+
+```bash
+/opt/activity-sports/run_activity_sports.sh slack-lookup pulse-活動收集   # 印頻道 ID（不印 token）
+sed -i -E 's/^ACTIVITY_SLACK_CHANNEL=.*/ACTIVITY_SLACK_CHANNEL=<頻道 ID>/' /opt/activity-sports/activity.conf
+/opt/activity-sports/run_activity_sports.sh slack-test                   # 測試訊息：說明一行＋待查摘要，不記通知時間
+```
+
+## 地點字典同步（VM 為正本）
+
+| 時間 | 誰 | 做什麼 |
+|---|---|---|
+| 每天 05:13 | VM daily | 更新 `/var/lib/activity-sports/data/gazetteer/places.sqlite` |
+| 每週一 09:00 | VM weekly ① | sqlite backup API 取快照 → integrity_check → 上傳 `s3://<S3_BUCKET>/activity-sports/gazetteer/places_YYYYMMDD.sqlite` 與 `places_latest.sqlite`（metadata 帶 sha256、列數、快照時間）→ 逐份讀回比對大小與 sha256 |
+| 每週一 10:30 | Mac launchd `com.gis.activity_gazetteer_pull` | `pulse-secret-run activity-gazetteer-pull`：下載 latest、比 sha256、integrity_check，舊檔備份成 `places.sqlite.bak_<時間>` 再覆蓋 analytics 主 checkout 的 `data/gazetteer/places.sqlite`；同一版就不動 |
+
+plist 原始檔在本目錄 `com.gis.activity_gazetteer_pull.plist`（安裝與移除指令寫在檔頭）；log 在 `~/Library/Logs/gis-activity-gazetteer-pull.log`。
+
+### 送 Google 之後推回 VM（手動）
+
+VM 每天只在 05:13 寫字典，所以整個流程要在同一天 05:20 之後到隔天 05:13 之前做完，否則 VM 當天新增的地點會被蓋掉。
+
+1. VM：`/opt/activity-sports/run_activity_sports.sh backup`（拿最新快照）；Mac：`pulse-secret-run activity-gazetteer-pull`。
+2. Mac（analytics 主 checkout）：照週報的 export-pending → Google 批次（站主 `!` 執行）→ import-results。
+3. 推回前確認 VM 字典在步驟 1 之後沒被改過：VM 上 `stat -c %y /var/lib/activity-sports/data/gazetteer/places.sqlite` 早於步驟 1 的備份時間。
+4. 推回：`scp data/gazetteer/places.sqlite <帳號>@<VM_HOST>:/tmp/places.sqlite.new`，VM 上：
+   ```bash
+   cd /var/lib/activity-sports/data/gazetteer && cp places.sqlite places.sqlite.bak_$(date +%Y%m%d%H%M) \
+     && flock /var/lib/activity-sports/state/run.lock install -m 644 /tmp/places.sqlite.new places.sqlite \
+     && /opt/activity-sports/run_activity_sports.sh backup
+   ```
+   最後那次 backup 讓 S3 latest 與 VM 一致；VM 上的 `.bak_*` 確認沒問題後手動刪。
 
 ## 部署後確認
 
-- 每天 06:30 後 `/var/log/activity-sports/daily.log` 有一行 `daily: ok`，沒有 `記憶體不足`、`FAILED`。
+- 每天 05:13 後 `/var/log/activity-sports/daily.log` 有一行 `daily: ok`，沒有 `記憶體不足`、`FAILED`。
 - `run_report_<日期>.json` 的 `errors` 為空、`activities.total_current` 與前一天相近、`diff.disappeared_needs_review` 不暴增。
-- VM 健康報告（`external/_shared/health_report.py`）目前沒有登記本 app；要納入新鮮度告警需另開 PR 並重新部署健康報告。
+- VM 健康報告（`external/_shared/health_report.py`）登記兩個 target：
+  - `activity_sports_daily`：看 48 小時；24 小時內有 `daily: FAILED`、`記憶體不足`、`上一輪還在跑` → 黃燈；超過 2880 分鐘（2 天）沒有 `daily: ok` → 紅燈。
+  - `activity_sports_gazetteer_backup`：看 8 天；超過 11520 分鐘沒有 `backup: ok` → 紅燈，`backup: FAILED` → 黃燈。
+  - 要 **把新版 health_report.py 換上 VM**（`/opt/external-health/`，先 `.bak_<日期>`；不要跑 setup_health.sh，它會重複加 cron）才生效。

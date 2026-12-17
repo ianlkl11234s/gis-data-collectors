@@ -25,6 +25,7 @@ for d in pipelines src; do
   cp -R "$SRC_DIR/$d" "$APP_DIR/$d"
 done
 install -m 755 "$SRC_DIR/run_activity_sports.sh" "$SRC_DIR/setup_cron.sh" "$APP_DIR/"
+install -m 644 "$SRC_DIR/backup_gazetteer.py" "$SRC_DIR/slack_tools.py" "$APP_DIR/"
 install -m 644 "$SRC_DIR/README.md" "$SRC_DIR/REVISION" "$SRC_DIR/.env.example" "$SRC_DIR/logrotate.conf" "$APP_DIR/"
 find "$APP_DIR" -name '__pycache__' -type d -prune -exec rm -rf {} +
 
@@ -62,6 +63,12 @@ ls "$VAR_DIR"/data/processed/base_map/place_names_moi/place_names_moi_*.csv >/de
 
 # logrotate：本 app 自己一份設定，不改共用的 pulse-collectors
 install -m 644 "$SRC_DIR/logrotate.conf" /etc/logrotate.d/activity-sports
+
+# 非祕密設定（頻道 ID 等）放 activity.conf，部署不覆蓋
+if [ ! -f "$APP_DIR/activity.conf" ]; then
+  printf '# activity-sports 非祕密設定（run_activity_sports.sh 在環境檔之後載入）\nACTIVITY_SLACK_CHANNEL=\n' > "$APP_DIR/activity.conf"
+  chmod 644 "$APP_DIR/activity.conf"
+fi
 
 if [ ! -f "$APP_DIR/.env" ]; then
   install -m 600 "$SRC_DIR/.env.example" "$APP_DIR/.env"
