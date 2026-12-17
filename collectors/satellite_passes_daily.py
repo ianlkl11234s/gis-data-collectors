@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 
 import config
 from collectors.base import BaseCollector
-from storage.db import connect_supabase
+from storage.db import connect_supabase, local_statement_timeout
 
 # 重用 scripts/ 內的核心函數，避免邏輯重複
 SCRIPT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scripts')
@@ -42,6 +42,8 @@ class SatellitePassesDailyCollector(BaseCollector):
     interval_minutes = config.SATELLITE_PASSES_DAILY_INTERVAL
     # SGP4 ~40s + UPDATE/SP，最壞 1-3 分鐘；給 10 分鐘 budget 觸發超時 warning
     COLLECT_TIMEOUT = 600
+    # 5 分鐘：容納 update_counties_for_range 空間 join＋rebuild_daily SP。
+    STATEMENT_TIMEOUT_MS = 300_000
     ISR_TIER_MODES = (
         "confirmed_only",
         "confirmed_plus_dual_use",
@@ -61,7 +63,11 @@ class SatellitePassesDailyCollector(BaseCollector):
         # 內被 idle_in_transaction_session_timeout 砍掉（Supavisor SSL 斷線根因）。
         # statement_timeout 拉長到 5 分鐘：容納 update_counties_for_range 空間 join
         # + rebuild_daily SP。
-        conn = connect_supabase(autocommit=True, statement_timeout_ms=300_000)
+        conn = connect_supabase(autocommit=True, statement_timeout_ms=self.STATEMENT_TIMEOUT_MS)
+        # 啟動參數的 timeout 經 pooler 會被丟棄，每段 DB 工作另用 SET LOCAL（with-conn-timeout）。
+
+        def bounded():
+            return local_statement_timeout(conn, self.STATEMENT_TIMEOUT_MS)
         try:
             stats = {
                 'days_processed': [],
@@ -73,7 +79,8 @@ class SatellitePassesDailyCollector(BaseCollector):
             }
 
             for day in days:
-                sats = fetch_cn_tles_for_day(conn, day, groups=None)
+                with bounded():
+                    sats = fetch_cn_tles_for_day(conn, day, groups=None)
                 if not sats:
                     logger.warning(f"[{self.name}] {day.date()} 無 TLE 可用")
                     continue
@@ -88,7 +95,8 @@ class SatellitePassesDailyCollector(BaseCollector):
                         continue
                     day_passes.extend(detect_passes_for_day(sr, day, s))
 
-                inserted = insert_passes(conn, day_passes)
+                with bounded():
+                    inserted = insert_passes(conn, day_passes)
                 stats['days_processed'].append({
                     'date': day.date().isoformat(),
                     'sats': len(sats),
@@ -103,10 +111,13 @@ class SatellitePassesDailyCollector(BaseCollector):
                     f"passes={len(day_passes)} inserted={inserted}")
 
             # 補 counties[] + 重建 daily
-            stats['counties_updated'] = update_counties_for_range(
-                conn, days[0], days[-1])
-            stats['daily_rows_rebuilt'] = rebuild_daily(conn, days[0], days[-1])
-            stats['isr_daily_rows_refreshed'] = self._refresh_isr_daily(conn, days)
+            with bounded():
+                stats['counties_updated'] = update_counties_for_range(
+                    conn, days[0], days[-1])
+            with bounded():
+                stats['daily_rows_rebuilt'] = rebuild_daily(conn, days[0], days[-1])
+            with bounded():
+                stats['isr_daily_rows_refreshed'] = self._refresh_isr_daily(conn, days)
             self._report_direct_write_heartbeat(
                 conn, stats['isr_daily_rows_refreshed'])
             logger.info(
