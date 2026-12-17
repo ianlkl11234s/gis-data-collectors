@@ -93,6 +93,39 @@ def test_conf_file_overrides_env_channel(tmp_path):
     assert "CHANNEL C0TEST" in (tmp_path / "log" / "weekly.log").read_text(encoding="utf-8")
 
 
+@pytest.mark.skipif(not all(os.path.exists(p) for p in NEEDS), reason="需要 Linux 的 flock／timeout")
+@pytest.mark.parametrize("daily_rc,routes_rc,has_p1,expect_rc,expect_line", [
+    (0, 0, True, 0, "[INFO] routes: ok"),
+    (0, 1, True, 0, "[ERROR] routes: FAILED rc=1"),           # 路線失敗不改 daily 結果
+    (0, 3, True, 0, "[WARNING] routes: ok，但有路線對不上活動"),
+    (0, 0, False, 0, "[WARNING] routes：缺"),                 # 沒放 P1 路線輸入就跳過
+    (1, 0, True, 1, None),                                     # daily 失敗就不跑 routes
+])
+def test_daily_then_routes(tmp_path, daily_rc, routes_rc, has_p1, expect_rc, expect_line):
+    app = tmp_path / "app"
+    se = app / "pipelines" / "activity" / "sports_events"
+    se.mkdir(parents=True)
+    (se / "run_daily.py").write_text(f"import sys\nsys.exit({daily_rc})\n", encoding="utf-8")
+    (se / "routes.py").write_text(f"import sys\nprint('ROUTES', ' '.join(sys.argv[1:]))\nsys.exit({routes_rc})\n",
+                                  encoding="utf-8")
+    if has_p1:
+        (app / "data" / "p1_routes").mkdir(parents=True)
+        (app / "data" / "p1_routes" / "events_2026_geo.csv").write_text("id\n1\n", encoding="utf-8")
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+           "ACTIVITY_VM_APP_DIR": str(app), "ACTIVITY_VM_VAR_DIR": str(tmp_path / "var"),
+           "ACTIVITY_VM_LOG_DIR": str(tmp_path / "log"), "ACTIVITY_VM_MEM_MODE": "off",
+           "ACTIVITY_VM_MIN_MEM_AVAILABLE_MB": "0"}
+    r = subprocess.run(["bash", str(APP / "run_activity_sports.sh"), "daily"], env=env)
+    assert r.returncode == expect_rc
+    log = (tmp_path / "log" / "daily.log").read_text(encoding="utf-8")
+    if expect_line is None:
+        assert "routes" not in log
+    else:
+        assert expect_line in log
+    if has_p1 and daily_rc == 0:
+        assert f"ROUTES --p1-dir {app}/data/p1_routes" in log
+
+
 def test_bad_mode_rejected():
     if shutil.which("bash") is None:
         pytest.skip("no bash")
@@ -164,3 +197,19 @@ def test_backup_weekly_freshness(health, tmp_path):
     _, alerts, _ = _check(health, "activity_sports_gazetteer_backup",
                           "2026-12-07 09:00:05 [INFO] backup: ok（3 秒）\n", tmp_path)
     assert alerts
+
+
+def test_routes_lines_do_not_touch_daily_health(health, tmp_path):
+    text = ("2026-12-20 05:15:10 [INFO] daily: ok（131 秒）\n"
+            "2026-12-20 05:15:20 [ERROR] routes: FAILED rc=1（3 秒）\n"
+            "2026-12-20 05:15:21 [WARNING] routes: ok，但有路線對不上活動（rc=3，3 秒）\n")
+    _, alerts, warns = _check(health, "activity_sports_daily", text, tmp_path)
+    assert not alerts and not warns
+
+
+def test_wrapper_runs_routes_only_after_daily_ok():
+    src = (APP / "run_activity_sports.sh").read_text(encoding="utf-8")
+    daily = src.split("  daily)\n", 1)[1].split(";;", 1)[0]
+    assert 'if [ "$rc" -eq 0 ]; then' in daily
+    assert "routes.py\" --p1-dir \"$P1_ROUTES_DIR\" || true" in daily
+    assert daily.rstrip().endswith("exit $rc")
