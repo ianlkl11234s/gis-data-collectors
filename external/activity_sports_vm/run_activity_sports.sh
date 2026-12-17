@@ -41,6 +41,8 @@ RAW_KEEP_DAYS=${ACTIVITY_RAW_KEEP_DAYS:-14}
 SNAPSHOT_KEEP_DAYS=${ACTIVITY_SNAPSHOT_KEEP_DAYS:-180}
 OUTPUT_KEEP_DAYS=${ACTIVITY_OUTPUT_KEEP_DAYS:-90}
 DB="$APP_DIR/data/gazetteer/places.sqlite"
+P1_ROUTES_DIR="$APP_DIR/data/p1_routes"                # routes.py 的 P1 路線輸入（手動放，見 README）
+ROUTES_TIMEOUT_SEC=${ACTIVITY_ROUTES_TIMEOUT_SEC:-300}
 PY=/usr/bin/python3
 
 export ACTIVITY_REPO_ROOT="$APP_DIR"
@@ -78,6 +80,11 @@ run_step() {  # run_step <名稱> <timeout 秒> <python 參數…>：寫「<名�
   dur=$(( $(date +%s) - start ))
   case $rc in
     0)       echo "$(ts) [INFO] $name: ok（${dur} 秒）" >> "$LOG" ;;
+    3)       if [ "$name" = routes ]; then  # routes.py：檔案已寫出，只是有 P1 路線對不上活動
+               echo "$(ts) [WARNING] routes: ok，但有路線對不上活動（rc=3，${dur} 秒）" >> "$LOG"
+             else
+               echo "$(ts) [ERROR] $name: FAILED rc=$rc（${dur} 秒）" >> "$LOG"
+             fi ;;
     124|137) echo "$(ts) [ERROR] $name: FAILED 超過 ${tmo} 秒被 timeout 終止或被記憶體上限砍（rc=$rc，${dur} 秒）" >> "$LOG" ;;
     *)       echo "$(ts) [ERROR] $name: FAILED rc=$rc（${dur} 秒）" >> "$LOG" ;;
   esac
@@ -96,6 +103,14 @@ case "$MODE" in
     if [ -n "${ACTIVITY_SOURCES:-}" ]; then args+=(--sources "$ACTIVITY_SOURCES"); fi
     run_step daily "$TIMEOUT_SEC" "$APP_DIR/pipelines/activity/sports_events/run_daily.py" "${args[@]}"
     rc=$?
+    # 路線檔：daily 成功才跑；成敗只寫 log（routes: ok／FAILED），不改 daily 的結束碼
+    if [ "$rc" -eq 0 ]; then
+      if [ -s "$P1_ROUTES_DIR/events_2026_geo.csv" ]; then
+        run_step routes "$ROUTES_TIMEOUT_SEC" "$APP_DIR/pipelines/activity/sports_events/routes.py" --p1-dir "$P1_ROUTES_DIR" || true
+      else
+        echo "$(ts) [WARNING] routes：缺 $P1_ROUTES_DIR/events_2026_geo.csv，跳過路線檔" >> "$LOG"
+      fi
+    fi
     # 本地保留期限：原始快照 14 天、每日 diff 快照 180 天、output 逐日檔 90 天（latest* 與狀態檔不刪）
     find "$APP_DIR/data/raw/activity/sports_events" -mindepth 1 -maxdepth 1 -type d -name '20??-??-??' \
          -mtime +"$RAW_KEEP_DAYS" -exec rm -rf {} + 2>/dev/null

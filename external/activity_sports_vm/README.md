@@ -28,8 +28,8 @@ VM 版一律 `--skip-offline-address`（不載入 tw-address-geocoder 的 455k �
 | 項目 | 位置 |
 |---|---|
 | 程式 | `/opt/activity-sports/{pipelines,src}`（每次部署整包替換）、`vendor/`（shapely）、`run_activity_sports.sh`、`REVISION` |
-| 資料 | `/var/lib/activity-sports/data`（`/opt/activity-sports/data` 是 symlink）：`gazetteer/places.sqlite`、`intermediate/activity/sports_events/`（狀態檔、`snapshot_latest.json`、`snapshots/`）、`raw/activity/sports_events/<日期>/`、兩個靜態輸入檔 |
-| 輸出 | `/var/lib/activity-sports/output/activity/sports_events/`（`latest.geojson` 等；`/opt/activity-sports/output` 是 symlink）|
+| 資料 | `/var/lib/activity-sports/data`（`/opt/activity-sports/data` 是 symlink）：`gazetteer/places.sqlite`、`intermediate/activity/sports_events/`（狀態檔、`snapshot_latest.json`、`snapshots/`）、`raw/activity/sports_events/<日期>/`、兩個靜態輸入檔、`p1_routes/`（路線輸入，見下）|
+| 輸出 | `/var/lib/activity-sports/output/activity/sports_events/`（`latest.geojson`、`venues_latest.geojson`、`routes_latest.geojson` 等；`/opt/activity-sports/output` 是 symlink）|
 | 日誌 | `/var/log/activity-sports/{daily,weekly}.log`；logrotate 自己一份 `/etc/logrotate.d/activity-sports`（weekly、5 MB 提前輪替、留 8 份）|
 | 鎖 | `/var/lib/activity-sports/state/run.lock`（daily、weekly 共用）|
 
@@ -40,7 +40,7 @@ VM 版一律 `--skip-offline-address`（不載入 tw-address-geocoder 的 455k �
 
 | cron（Asia/Taipei） | 動作 |
 |---|---|
-| `13 5 * * *` | `run_activity_sports.sh daily`：每日管線，之後清理本地保留期限 |
+| `13 5 * * *` | `run_activity_sports.sh daily`：每日管線；成功才接著跑 `routes.py` 產 `routes_latest.geojson`；最後清理本地保留期限 |
 | `0 9 * * 1` | `run_activity_sports.sh weekly`：① 地點字典備份到 S3 ② 待查通知（頻道與 token 都有值才送 Slack，否則只寫 log）|
 
 crontab 區塊不加 `SHELL`／`PATH` 行，包裝腳本全用絕對路徑。
@@ -56,12 +56,19 @@ VM 沒有記憶體時序紀錄（無 sysstat），所以 daily 每輪開頭把 M
 | 單例 | `flock -n`，搶不到 exit 3 並寫 WARNING |
 | 記憶體門檻 | daily 啟動讀 `/proc/meminfo`：MemAvailable < `ACTIVITY_VM_MIN_MEM_AVAILABLE_MB`（預設 250）就跳過本輪，exit 4 |
 | 記憶體上限 | `systemd-run --scope -p MemoryMax=250M -p MemorySwapMax=0`（`ACTIVITY_VM_MEM_MAX_MB`）|
-| 逾時 | daily `timeout -k 60 1800`、backup `600`、weekly 通知 `300`（都帶 `-k 60`）|
+| 逾時 | daily `timeout -k 60 1800`、routes `300`（`ACTIVITY_ROUTES_TIMEOUT_SEC`）、backup `600`、weekly 通知 `300`（都帶 `-k 60`）|
 | 低優先 | `nice -n 10`、`ionice -c3` |
-| 日誌 | 每步一行 `<daily／backup／weekly>: ok（N 秒）` 或 `…: FAILED rc=…`；健康報告看這幾行 |
+| 日誌 | 每步一行 `<daily／routes／backup／weekly>: ok（N 秒）` 或 `…: FAILED rc=…`；健康報告看這幾行 |
 | 本地保留 | 原始快照 `raw/<日期>/` 14 天、每日 diff 快照 `snapshots/` 180 天、output 逐日檔（`changes_／review_／run_report_／venue_*_<日期>`）90 天；`latest*`、狀態檔、字典不刪。以上可用環境檔覆寫 |
 
 S3 只放地點字典的每週備份（見「地點字典同步」）；原始快照與輸出不上 S3。
+
+### 路線檔（routes）
+
+daily 成功（rc=0）後接著跑 `pipelines/activity/sports_events/routes.py --p1-dir /opt/activity-sports/data/p1_routes`，把 P1 路線對到當天 `latest.geojson` 的活動，寫 `routes_latest.geojson`。
+
+- routes 的成敗只寫 log，**不改 daily 的結束碼**：`routes: ok`、`[ERROR] routes: FAILED rc=…`，rc=3（檔案已寫出，但有 P1 路線對不上活動）寫 `[WARNING] routes: ok，但有路線對不上活動`。健康報告的 `activity_sports_daily` 只看 `daily:` 行，路線失敗不會讓它變黃紅；要追路線請看 daily.log。
+- 輸入 `data/p1_routes/` 是手動放的四個檔（`events_2026_geo.csv`、`routes_2026.geojson`、`routes_2026_mymaps.geojson`、`routes_2026_progress.csv`，來源是 analytics P1 的 `output/sports_events/`），部署不會覆寫；P1 更新時手動 scp 覆蓋。缺 `events_2026_geo.csv` 時跳過並寫 `[WARNING] routes：缺 …`。
 
 ## 資源預算（實測）
 
@@ -168,7 +175,7 @@ VM 每天只在 05:13 寫字典，所以整個流程要在同一天 05:20 之後
 
 ## 部署後確認
 
-- 每天 05:13 後 `/var/log/activity-sports/daily.log` 有一行 `daily: ok`，沒有 `記憶體不足`、`FAILED`。
+- 每天 05:13 後 `/var/log/activity-sports/daily.log` 有一行 `daily: ok`，接著一行 `routes: ok`，沒有 `記憶體不足`、`FAILED`。
 - `run_report_<日期>.json` 的 `errors` 為空、`activities.total_current` 與前一天相近、`diff.disappeared_needs_review` 不暴增。
 - VM 健康報告（`external/_shared/health_report.py`）登記兩個 target：
   - `activity_sports_daily`：看 48 小時；24 小時內有 `daily: FAILED`、`記憶體不足`、`上一輪還在跑` → 黃燈；超過 2880 分鐘（2 天）沒有 `daily: ok` → 紅燈。
