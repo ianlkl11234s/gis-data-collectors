@@ -155,10 +155,22 @@ def _nearest_progress(coords: list[tuple[float, float]], lng: float, lat: float)
     return max(0.0, min(1.0, best_at / total))
 
 
+def _is_osrm_unreachable(exc: BaseException) -> bool:
+    """OSRM 服務本身出問題（連線、逾時、5xx）；NoMatch 與 4xx 是這段軌跡對不上，不算。"""
+    if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+        return True
+    if isinstance(exc, requests.HTTPError):
+        resp = getattr(exc, 'response', None)
+        return resp is None or resp.status_code >= 500
+    return False
+
+
 class WasteMatchCollector(BaseCollector):
     """OSRM map-match recent waste GPS trips into daily progress trails."""
 
     name = "waste_match"
+    # 沒有 writer transformer：由 base 補心跳。OSRM 整輪連不上時帶 _collector_error（COL-ZERO-2）
+    heartbeat_without_writer = True
     interval_minutes = config.WASTE_MATCH_INTERVAL
     COLLECT_TIMEOUT = 300
 
@@ -521,6 +533,9 @@ class WasteMatchCollector(BaseCollector):
                 yield segments, len(segments) == 0
             except Exception as exc:
                 print(f"   ⚠ OSRM match failed {trip.city}/{trip.vehicle_no}/trip={trip.trip_id}/chunk={chunk_seq}: {exc}")
+                # 分開「OSRM 連不上／5xx」（抓失敗）與 NoMatch、400 等軌跡本身對不上（上游沒資料）
+                if _is_osrm_unreachable(exc):
+                    self._osrm_unreachable += 1
                 yield [], True
             time.sleep(0.05)
 
@@ -535,6 +550,8 @@ class WasteMatchCollector(BaseCollector):
             'by_day': {},
         }
 
+        self._osrm_unreachable = 0
+        chunks_tried = 0
         with self._connect() as conn:
             for target_day in target_days:
                 trips = self._find_unmatched_trips(conn, target_day)
@@ -545,7 +562,9 @@ class WasteMatchCollector(BaseCollector):
                     totals['matched_trips_seen'] += 1
                     before = day_stats['segments']
                     trip_skipped = 0
+                    unreachable_before = self._osrm_unreachable
                     for segments, skipped in self._match_trip(trip):
+                        chunks_tried += 1
                         if segments:
                             day_stats['segments'] += self._insert_segments(conn, target_day, segments)
                         if skipped:
@@ -554,7 +573,12 @@ class WasteMatchCollector(BaseCollector):
                         trip_skipped += 1
                     day_stats['skipped_chunks'] += trip_skipped
 
-                    # 不論成功失敗都寫 attempt，避免下輪 NoMatch / low-confidence trip 重複跑
+                    # 這趟有任何一段是 OSRM 連不上：不寫 attempt，下輪整趟重試（寫了就被 _find_unmatched_trips 永久排除；
+                    # 已寫入的段落下輪 _insert_segments 會依既有去重規則處理）
+                    if self._osrm_unreachable > unreachable_before:
+                        continue
+
+                    # 其餘不論成功失敗都寫 attempt，避免下輪 NoMatch / low-confidence trip 重複跑
                     success = day_stats['segments'] > before
                     reason = None if success else (
                         'no_segments_or_low_confidence' if trip_skipped > 0 else 'no_match_attempt_made'
@@ -570,6 +594,10 @@ class WasteMatchCollector(BaseCollector):
                 totals['by_day'][target_day.isoformat()] = day_stats
 
         print(f"   ✓ matched segments: {totals['matched_segments']}")
+        totals['osrm_unreachable_chunks'] = self._osrm_unreachable
+        if chunks_tried and self._osrm_unreachable == chunks_tried:
+            # 每一段都連不上 OSRM：這輪沒有比對到任何東西，不能記成 0 筆成功
+            totals['_collector_error'] = f"OSRM 全部連不上（{chunks_tried} 段）"
         return totals
 
 

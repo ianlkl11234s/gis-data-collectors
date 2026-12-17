@@ -248,3 +248,102 @@ def test_pla_activity_list_error_redacted_in_saved_result(writer_with_mock_pool)
     saved = _saved_text(c)
     assert '_collector_error' in saved
     assert 'SECRET123' not in saved and 'SECRET123' not in str(stats)
+
+
+# ── COL-ZERO-2：寫了幾筆但帶錯誤、以及三支沒有 transformer 的收集器 ──
+
+def test_rows_written_with_collector_error_reports_failure_once(writer_with_mock_pool):  # noqa: F811
+    """部分城市失敗但仍寫入幾筆：writer 直接記一次失敗（含筆數），不先記成功（COL-ZERO-2）。
+    連跑兩輪都只有失敗心跳 → consecutive_errors 會累加到告警門檻、一輪只一張執行收據。"""
+    writer, _ = writer_with_mock_pool
+    from collectors.wic_pumb import WicPumbCollector
+    c = _prepare(WicPumbCollector, writer)
+    c.collect = MagicMock(return_value={'data': [{'x': 1}], '_collector_error': 'city B down'})
+    with patch.object(writer, '_transform', return_value=[{'x': 1}, {'x': 2}]), \
+            patch.object(writer, '_write_to_db', return_value=2):
+        for _ in range(2):
+            stats, hbs = _run(c, writer)
+            assert 'error' in stats
+            assert hbs == [(c.name, False, 2)]
+
+def test_parking_ref_all_sources_failed_is_failure(writer_with_mock_pool):  # noqa: F811
+    writer, _ = writer_with_mock_pool
+    import config
+    from collectors.parking_ref import ParkingRefCollector
+    c = _prepare(ParkingRefCollector, writer)
+    c._fetch = MagicMock(side_effect=requests.ConnectionError('tdx down'))
+    with patch.object(config, 'SUPABASE_DB_URL', 'postgres://x'), \
+            patch('collectors.parking_ref.connect_supabase') as conn:
+        stats, hbs = _run(c, writer)
+    assert 'error' in stats and not conn.called
+    assert hbs == [(c.name, False, 0)]
+
+
+def test_parking_ref_success_gets_base_heartbeat(writer_with_mock_pool):  # noqa: F811
+    writer, _ = writer_with_mock_pool
+    from collectors.parking_ref import ParkingRefCollector
+    c = _prepare(ParkingRefCollector, writer)
+    c.collect = MagicMock(return_value={'fetch_time': 't', 'data': [], 'lots_upserted': 3})
+    stats, hbs = _run(c, writer)
+    assert 'error' not in stats
+    assert hbs == [(c.name, True, 0)]
+
+
+def test_climate_bake_partial_success_heartbeat(writer_with_mock_pool):  # noqa: F811
+    writer, _ = writer_with_mock_pool
+    from collectors.global_climate.climate_bake import ClimateBakeCollector
+    c = _prepare(ClimateBakeCollector, writer)
+    c.collect = MagicMock(return_value={'baked': [{}], 'failed': [{'dataset': 'dust'}], 'ok_count': 1})
+    stats, hbs = _run(c, writer)
+    assert hbs == [(c.name, True, 0)]
+    c.collect = MagicMock(side_effect=RuntimeError('全部烤圖失敗'))
+    stats, hbs = _run(c, writer)
+    assert hbs == [(c.name, False, 0)]
+
+
+def _waste(writer, osrm_exc):
+    from collectors.waste_match import WasteMatchCollector, Trip
+    c = _prepare(WasteMatchCollector, writer)
+    from datetime import date
+    c.target_days = [date(2026, 12, 16)]
+    c.cities = ['tainan']
+    trip = Trip(city='tainan', vehicle_no='A', route_id=None, trip_id=1,
+                started_at='s', ended_at='e', points=[object(), object()])
+    c._connect = MagicMock()
+    c._find_unmatched_trips = MagicMock(return_value=[trip])
+    c._record_attempt = MagicMock()
+    c._call_osrm = MagicMock(side_effect=osrm_exc)
+    return c
+
+
+@patch('collectors.waste_match.time.sleep')
+@patch('collectors.waste_match._chunks_with_overlap', return_value=[(0, ['p'])])
+def test_waste_match_osrm_unreachable_is_failure(_chunks, _sleep, writer_with_mock_pool):  # noqa: F811
+    writer, _ = writer_with_mock_pool
+    c = _waste(writer, requests.ConnectionError('osrm down'))
+    stats, hbs = _run(c, writer)
+    assert 'error' in stats
+    assert hbs == [(c.name, False, 0)]
+    # 連不上的趟次不寫 attempt，下輪會重試
+    c._record_attempt.assert_not_called()
+
+
+@patch('collectors.waste_match.time.sleep')
+@patch('collectors.waste_match._chunks_with_overlap', return_value=[(0, ['p'])])
+def test_waste_match_nomatch_is_still_success(_chunks, _sleep, writer_with_mock_pool):  # noqa: F811
+    writer, _ = writer_with_mock_pool
+    c = _waste(writer, RuntimeError('OSRM match failed: NoMatch'))
+    stats, hbs = _run(c, writer)
+    assert 'error' not in stats
+    assert hbs == [(c.name, True, 0)]
+    c._record_attempt.assert_called_once()
+
+
+@patch('collectors.waste_match.time.sleep')
+@patch('collectors.waste_match._chunks_with_overlap', return_value=[(0, ['p']), (1, ['q'])])
+def test_waste_match_partly_unreachable_trip_not_marked(_chunks, _sleep, writer_with_mock_pool):  # noqa: F811
+    """同一趟一段 NoMatch、一段 OSRM 連不上：不寫 attempt（下輪整趟重試），否則連不上的那段永遠不會再試。"""
+    writer, _ = writer_with_mock_pool
+    c = _waste(writer, [RuntimeError('OSRM match failed: NoMatch'), requests.ConnectionError('osrm down')])
+    _run(c, writer)
+    c._record_attempt.assert_not_called()

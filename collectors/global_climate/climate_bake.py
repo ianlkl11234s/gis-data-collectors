@@ -86,6 +86,8 @@ class ClimateBakeCollector(BaseCollector):
     name = "global_climate_bake"
     interval_minutes = config.GLOBAL_CLIMATE_BAKE_INTERVAL
     COLLECT_TIMEOUT = 600  # 下載 + xarray 解析較久
+    # 不帶 'data'、不經 writer：由 base 補心跳。三種圖全失敗會 raise，部分成功算成功（COL-ZERO-2）
+    heartbeat_without_writer = True
 
     def __init__(self):
         super().__init__()

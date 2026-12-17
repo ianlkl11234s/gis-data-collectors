@@ -375,8 +375,17 @@ class SupabaseWriter:
                 # 心跳失敗只會 rollback 心跳本身，絕不影響已寫入的資料；
                 # 例外在 _report_heartbeat 內吞掉（best-effort 語義不變）。
                 upstream_col = (TABLE_MAP.get(collector_name) or {}).get('upstream_time_col')
-                self._report_heartbeat(collector_name, True, len(records), conn=conn,
-                                       run=run_receipt.run_info(result, records, upstream_col, rows))
+                run = run_receipt.run_info(result, records, upstream_col, rows)
+                collector_error = result.get('_collector_error')
+                if collector_error:
+                    # 寫了幾筆、但這輪同時帶錯誤（例如部分城市失敗）：直接記一次失敗（含寫入筆數），
+                    # 不先記成功。先成功再失敗會讓 consecutive_errors 每輪歸零又加一、永遠到不了告警門檻，
+                    # 也會寫兩張執行收據（COL-ZERO-2）。BaseCollector.run 認定 writer 已回報，不再補。
+                    from utils.redact import redact_secrets
+                    self._report_heartbeat(collector_name, False, len(records),
+                                           redact_secrets(collector_error)[:200], conn=conn, run=run)
+                else:
+                    self._report_heartbeat(collector_name, True, len(records), conn=conn, run=run)
 
             # 停更告警（tasks/staleness_watch）只看這裡記的寫入時間，不另外查 DB
             alerting.mark_write(collector_name, len(records))
