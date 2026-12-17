@@ -9,6 +9,11 @@ updates:
       pip:
         patterns:
           - "*"
+    ignore:
+      # numpy 2.5 起要求 Python >=3.12；CI、正式映像是 3.11，HiCloud VM 是 3.10（numpy 2.2.6）。
+      # 升 Python 前不收（DEP-2，2026-12-17；#246 因 numpy>=2.5.5 裝不到而 CI 紅）。
+      - dependency-name: "numpy"
+        versions: [">=2.5"]
     commit-message:
       prefix: "chore(deps)"
   - package-ecosystem: "docker"
@@ -20,6 +25,10 @@ updates:
       docker:
         patterns:
           - "*"
+    ignore:
+      # Python 小版本升級（3.11→3.15）要連 HiCloud VM（3.10）與相依一起規劃，不走自動 PR（DEP-2，#256）。
+      - dependency-name: "python"
+        versions: [">=3.12"]
     commit-message:
       prefix: "chore(deps)"
   - package-ecosystem: "github-actions"
