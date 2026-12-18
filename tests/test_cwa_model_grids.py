@@ -197,3 +197,27 @@ def test_local_sink_exists_and_put(tmp_path):
     assert not sink.exists(key)
     sink.put(src, key)
     assert sink.exists(key) and Path(tmp_path / key).read_bytes() == b"1"
+
+
+def test_collect_runs_in_child_process_not_in_main(monkeypatch):
+    """netCDF4／HDF5 非 thread-safe：主程序內跑會讓整個容器 segfault（2026-12-18 exit 139）。"""
+    import utils.isolated_task as iso
+    from collectors.global_climate import cwa_model_grids as m
+    calls = []
+    one = {"init": "2026-12-18T00:00:00+00:00", "stored": 1, "bytes_down": 2, "bytes_out": 3}
+
+    def fake(name, target, **kw):
+        calls.append((target, kw["timeout"]))
+        return {"wrf": one, "ocm": one}
+
+    def boom(*a, **k):
+        raise AssertionError("主程序不可直接處理 GRIB／NetCDF")
+
+    monkeypatch.setattr(iso, "run_isolated", fake)
+    monkeypatch.setattr(m, "CwaModelGridsProcessor", boom)
+    c = object.__new__(m.CwaModelGridsCollector)
+    out = c.collect()
+    target, timeout = calls[0]
+    assert getattr(m, target.split(":")[1]) is m.run_once
+    assert timeout < c.COLLECT_TIMEOUT
+    assert out["bytes_down"] == 4 and out["_upstream_max_at"] == one["init"]
