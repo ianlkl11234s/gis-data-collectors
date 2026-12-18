@@ -179,6 +179,32 @@ TDCS M06A 旅次路徑（逐趟，約 134 MB gz／天）：與 `freeway_tdcs` �
 - 寫入：不寫 DB。R2 `live/tw/dengue_cluster/latest.geojson`＋`status.json`；S3 `cdc_dengue_cluster/archives/` 是唯一的歷史正本（來源只給近兩週）。
 - 守門：非流行季整天 0 筆是正常的，健康看 23 檔都 200、都是 FeatureCollection、`_all` 與縣市聯集一致。TLS 只放寬 `VERIFY_X509_STRICT`，不關驗證。
 
+### tpe_flights
+桃園機場航班動態（開放資料 `odp.taoyuan-airport.com/dataset/2025102001?format=csv`，整日航班表約 2,600 列、380 KB）。**只有 VM 版**（`external/tw_live_archive_vm/`，與下面四組同一支 runner），主 repo 沒有 collector；[collectors.md](../collectors.md) 以排程 task 列出（`NON_COLLECTOR_TASKS`）。
+
+- 頻率／位置：HiCloud VM，cron 每 5 分鐘。**只存原始 CSV**（gzip，位元組不改）；不寫 Supabase／R2；S3 `tpe_flights/archives/YYYY-MM-DD.tar.gz` 是唯一歷史正本。
+- 內容 sha256 沒變就不重存，但每輪在 `heartbeat.jsonl`（UTC）記 saved／unchanged／failed；每個台北日第一份好內容一定存。失敗、空、HTML 攔截頁、表頭不符一律不存、exit 1。
+
+### tymc_trains
+桃園捷運列車位置（`opendata.tycg.gov.tw` 下載檔，JSON，鍵為 `TRAIN_xxx`，約 19 列車、4.7 KB）。VM 版、只存原始檔。
+
+- 頻率：每分鐘。台北 00:00–05:30 回空物件視為收班（`empty_ok`，不存檔、不算錯）；營運時段空物件、0 位元組、非 JSON 都算失敗。夜間實際長相尚未實測。
+
+### wra_catchment_rain
+水利署集水區即時降雨量三份（data.gov.tw 178988 水庫集水區、178989 水位站上游集水區、178990 流域集水區；`opendata.wra.gov.tw/api/v2/<uuid>?format=JSON`）。VM 版、只存原始檔。
+
+- 頻率：每 6 小時。每次回約 26 個時次（約 25 小時），相鄰兩次重疊，所以不會漏。2026-12-18 實測 598／7,566／676 列。
+- 已知坑：網址不可帶 `sort=`（F5 防火牆會擋，回 HTML「Request Rejected」＝失敗）；水利署擋 pulse-host，所以放 VM。
+
+### office_queues
+戶政事務所與領事事務局現場等候人數：新北戶政索引（data.ntpc.gov.tw，`waiting_number` 欄為各所 JSON 網址）＋外交部領事事務局 RSS。VM 版、只存原始檔。
+
+- 頻率：週一到週五 08:00–17:55 每 5 分鐘；索引一個台北日抓一次並快取。各所請求循序、間隔 1 秒；只抓 https 且主機在白名單內的網址。
+- 已知坑：2026-12-18 索引 28 所中只有 3 所是 https（`www.sdcsolution.com.tw`），其餘 25 所是 `http://*.url.tw`（Big5 編碼），依規則略過並記入 heartbeat 的 `skipped_policy`；放寬與否由站主決定。臺北市不做。
+
+### yushan_trails
+玉山路線狀態（內政部 `opdadm.moi.gov.tw` 開放資料，JSON，約 18 條路線）。VM 版、只存原始檔；每小時，內容多半不變。
+
 ### twc_supply_system_monthly
 台水主要供水系統每月供水戶數與供水量（data.gov.tw 152911；`https://www.water.gov.tw/opendata/syst8.csv`，約 141 個系統）（2026-12-01）。
 

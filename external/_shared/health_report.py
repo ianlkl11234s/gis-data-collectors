@@ -168,6 +168,55 @@ DEFAULT_TARGETS: list[dict] = [
         "expected_interval_min": 1440,
         "max_success_age_min": 1440,  # log 只讀 24h，等於「過去 24 小時要有一次成功」
     },
+    # tw-live-archive（2026-12-18，尚未部署）：live_archive.py 每輪一行「<source>: ok …／FAILED: …」，五個來源共用一份 log。
+    # 內容沒變不存檔（只記 heartbeat），所以 data_dir 新鮮度不代表有跑，一律看成功行。
+    # office_queues 只在週一到週五 08:00–17:55 跑：週末空窗約 62 小時，window_h／max_success_age_min 放寬到涵蓋它。
+    {
+        "name": "tpe_flights",
+        "log_path": "/var/log/tw-live-archive/collect.log",
+        "data_dir": "/var/lib/tw-live-archive/data/tpe_flights",
+        "run_pattern": r"\[(?:INFO|ERROR)\] tpe_flights: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] tpe_flights: ok",
+        "expected_interval_min": 5,
+        "max_success_age_min": 30,
+    },
+    {
+        "name": "tymc_trains",
+        "log_path": "/var/log/tw-live-archive/collect.log",
+        "data_dir": "/var/lib/tw-live-archive/data/tymc_trains",
+        "run_pattern": r"\[(?:INFO|ERROR)\] tymc_trains: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] tymc_trains: ok",
+        "expected_interval_min": 1,
+        "max_success_age_min": 15,
+    },
+    {
+        "name": "wra_catchment_rain",
+        "log_path": "/var/log/tw-live-archive/collect.log",
+        "data_dir": "/var/lib/tw-live-archive/data/wra_catchment_rain",
+        "run_pattern": r"\[(?:INFO|ERROR)\] wra_catchment_rain: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] wra_catchment_rain: ok",
+        "expected_interval_min": 360,
+        "max_success_age_min": 780,
+    },
+    {
+        "name": "office_queues",
+        "log_path": "/var/log/tw-live-archive/collect.log",
+        "data_dir": "/var/lib/tw-live-archive/data/office_queues",
+        "run_pattern": r"\[(?:INFO|ERROR)\] office_queues: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] office_queues: ok",
+        "window_h": 96,
+        "expected_interval_min": 5,
+        "max_success_age_min": 4500,
+    },
+    {
+        "name": "yushan_trails",
+        "log_path": "/var/log/tw-live-archive/collect.log",
+        "data_dir": "/var/lib/tw-live-archive/data/yushan_trails",
+        "run_pattern": r"\[(?:INFO|ERROR)\] yushan_trails: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] yushan_trails: ok",
+        "expected_interval_min": 60,
+        "max_success_age_min": 240,
+    },
     # taipower（2026-11-30）：taipower_run.py 每支每輪印一行「<name>: ok」或「<name>: FAILED」（log_result），
     # 三支共用一份 log；lightning_events 上游空檔、0 筆仍算 ok。
     {
@@ -385,6 +434,9 @@ ARCHIVE_TARGETS: list[dict] = [
      "default_retention": 3},
     {"app": "tw-live-snapshots", "root": "/var/lib/tw-live-snapshots/data",
      "collectors": ["cdc_dengue_cluster", "motcmpb_nav_notices"], "default_retention": 7},
+    {"app": "tw-live-archive", "root": "/var/lib/tw-live-archive/data",
+     "collectors": ["tpe_flights", "tymc_trains", "wra_catchment_rain", "office_queues", "yushan_trails"],
+     "default_retention": 1},
     {"app": "taipower", "root": "/var/lib/taipower/data",
      "collectors": ["power_taipower", "nuclear_radiation", "lightning_events"], "default_retention": 3},
     {"app": "er-hospital", "root": "/var/lib/er-hospital/data",
