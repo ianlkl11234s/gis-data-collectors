@@ -4,7 +4,7 @@
 > **自動產生，勿手改**；跑 `python3 scripts/gen_handbook_catalog.py` 重產，`--check` 檢查是否最新（CI：`tests/test_handbook_catalog.py`）。
 > 來源：`collectors/registry.py`、`config.py` 的 `_COLLECTOR_TOGGLES`、`config/cross_layer_map.yaml`、`storage/supabase_tables.py` 的 `TABLE_MAP`、`config/realtime_tables.yaml`。要改內容就改這些來源（備註取自 cross_layer_map 的 notes）。
 
-共 123 筆（含排程 task），production 應在跑 108 筆。
+共 123 筆（含排程 task），production 應在跑 109 筆。
 
 欄位說明：
 
@@ -47,7 +47,7 @@
 | `lightning_events` | 氣象署／NCDR | 30 分 | VM | live.lightning_events | history | 見 retention_policies | [sources/cwa-ncdr](sources/cwa-ncdr.md#lightning_events) | 監控門檻 1 日；與 jma_lightning、lightning_cwa 共用表（一源壞掉可能被他源新鮮度蓋過）；事件驅動（無落雷即無資料）→ interval 比照 earthquake_events 放寬 1440，久旱仍可能誤報屬預期 |
 | `lightning_cwa` | 氣象署／NCDR | 5 分 | pulse-host | live.lightning_events | history | 見 retention_policies | [sources/cwa-ncdr](sources/cwa-ncdr.md#lightning_cwa) | 需 CWA_API_KEY；與 jma_lightning、lightning_events 共用表（一源壞掉可能被他源新鮮度蓋過）；氣象署落雷 O-A0039-001（KMZ，滾動 1hr 視窗每 5 分更新），與 lightning_events 寫同一張表、靠 source='cwa' 區分 |
 | `cwa_uv_daily` | 氣象署／NCDR | 12 小時 | pulse-host | live.cwa_uv_daily | history | 見 retention_policies | [sources/cwa-ncdr](sources/cwa-ncdr.md#cwa_uv_daily) | 需 CWA_API_KEY；CWA O-A0005-001 前一日紫外線最大值（約 30 站） |
-| `cwa_model_grids` | 氣象署／NCDR | 3 小時 | 停用 | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/cwa-ncdr](sources/cwa-ncdr.md#cwa_model_grids) | 氣象署 Model/ bucket 只留最新一輪 → 每輪頭段＋00Z 輪全程預報＋OCM 97 小時，裁 115–127E×19–29N 存 S3（約 20 MB/日） |
+| `cwa_model_grids` | 氣象署／NCDR | 3 小時 | pulse-host | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/cwa-ncdr](sources/cwa-ncdr.md#cwa_model_grids) | 無表級監控；氣象署 Model/ bucket 只留最新一輪 → WRF 每輪起始場＋OCM 97 小時，裁 115–127E×19–29N 存 S3（約 9 MB/日） |
 | `air_quality_imagery` | 水利／環境 | 1 小時 | pulse-host | live.aqi_imagery_frames | history | 見 retention_policies | [sources/water-env](sources/water-env.md#air_quality_imagery) |  |
 | `air_quality` | 水利／環境 | 1 小時 | pulse-host | live.air_quality_observations<br>live.air_quality_current | current＋history | 見 retention_policies | [sources/water-env](sources/water-env.md#air_quality) | 需 MOENV_API_KEY |
 | `air_quality_microsensors` | 水利／環境 | 5 分 | pulse-host | live.micro_sensor_readings | history | 見 retention_policies | [sources/water-env](sources/water-env.md#air_quality_microsensors) | 與 taichung_microsensors 共用表（一源壞掉可能被他源新鮮度蓋過） |
