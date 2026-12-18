@@ -27,15 +27,16 @@ def test_wrf_head_is_only_plus0_for_6h_runs():
 
 
 def test_wrf_forecast_hours_full_only_for_selected_init_hours():
-    full = m.wrf_forecast_hours(INIT_00)             # 預設 00Z 存全程
+    assert m.wrf_forecast_hours(INIT_00) == [0]      # 預設精簡：每輪只存頭段
+    full = m.wrf_forecast_hours(INIT_00, full_init_hours=(0,))
     assert full == list(range(0, 85, 6)) and len(full) == 15
-    assert m.wrf_forecast_hours(INIT_18) == [0]      # 其他輪只存頭段
+    assert m.wrf_forecast_hours(INIT_18, full_init_hours=(0,)) == [0]
     assert m.wrf_forecast_hours(INIT_18, force_full=True) == full
     assert m.wrf_forecast_hours(INIT_18, full_init_hours=(18,)) == full
     assert m.wrf_forecast_hours(INIT_00, full_init_hours=()) == [0]
     # 非 UTC 時區的 datetime 也要用 UTC 小時判斷
     tw = INIT_00.astimezone(timezone(timedelta(hours=8)))
-    assert m.wrf_forecast_hours(tw) == full
+    assert m.wrf_forecast_hours(tw, full_init_hours=(0,)) == full
 
 
 def test_ocm_hours_head_and_latest():
@@ -162,7 +163,7 @@ class _Http:
 def test_run_wrf_is_idempotent_when_all_keys_exist():
     keys = {m.wrf_key(INIT_00, INIT_00 + timedelta(hours=h)) for h in range(0, 85, 6)}
     http = _Http({0: "202612180000"})
-    res = m.CwaModelGridsProcessor(_Sink(keys), http, log=lambda *_: None).run_wrf()
+    res = m.CwaModelGridsProcessor(_Sink(keys), http, full_init_hours=(0,), log=lambda *_: None).run_wrf()
     assert http.downloads == [] and res["stored"] == [] and res["skipped_existing"] == 15
 
 
@@ -177,7 +178,7 @@ def test_run_wrf_tail_not_yet_published_is_deferred_not_downloaded():
     # 氣象署換檔中：+0 已是 00Z 新輪、其餘仍是 18Z 舊輪；+0 已存在 → 不下載、尾段全部延後
     head = m.wrf_key(INIT_00, INIT_00)
     http = _Http({0: "202612180000", **{h: "202612171800" for h in range(6, 85, 6)}})
-    res = m.CwaModelGridsProcessor(_Sink({head}), http, log=lambda *_: None).run_wrf()
+    res = m.CwaModelGridsProcessor(_Sink({head}), http, full_init_hours=(0,), log=lambda *_: None).run_wrf()
     assert http.downloads == [] and res["stored"] == []
     assert res["pending_not_published"] == list(range(6, 85, 6))
 
