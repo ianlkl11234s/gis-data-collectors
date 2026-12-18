@@ -489,6 +489,7 @@ _COLLECTOR_TOGGLES = (
     ('GLOBAL_CLIMATE_CAMS',            False, 1440), # CAMS 大氣（CAMS_API_KEY 必設 + dataset licence accept）；排隊 5-30 min
     ('GLOBAL_CLIMATE_NOAA_GFS',        False, 1440), # NOAA GFS 全球風場（無認證 AWS Open Data）；HTTP Range pull
     ('GLOBAL_CLIMATE_BAKE',            False, 360),  # 烤圖：GFS/CMEMS/CAMS 最新實況場 → deploy-assets/climate/*_latest.{png,json}（前端粒子/raster）；每 6h 重烤取最新
+    ('CWA_MODEL_GRIDS',                False, 180),  # 氣象署 WRF 3 km 風溫場＋OCM 海流水溫 → 裁切小檔永久存 S3（公開 AWS S3、免金鑰；不寫 Supabase）；每 3h 輪詢、InitialTime 沒變就不下載，詳見 docs/CWA_MODEL_GRIDS.md
     # === 日本氣象廳 JMA P0（2026-10-09；gis-platform migration 435；ADR-0021）===
     ('JAPAN_JMA_AMEDAS',             False, 10),   # AMeDAS 約 1,286 站 10 分值（免金鑰）；current 全量 upsert、observations 只寫整點（保留期見 metadata.retention_policies，gis-platform mig 436 起）
     ('JAPAN_JMA_WARNINGS',           False, 5),    # R8 警報・注意報 map_time 有變才抓 map.json（禁用舊 warning/data/warning/）；保留期見 metadata.retention_policies（mig 436／438）

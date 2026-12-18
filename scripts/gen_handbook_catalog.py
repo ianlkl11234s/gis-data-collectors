@@ -67,6 +67,7 @@ SOURCES_DOC = {
     "earthquake_moment_tensor": "cwa-ncdr", "cwa_satellite": "cwa-ncdr",
     "cwa_marine_observation": "cwa-ncdr", "isohe_port_marine": "cwa-ncdr",
     "cwa_marine_alerts": "cwa-ncdr",
+    "cwa_model_grids": "cwa-ncdr",
     "motcmpb_nav_notices": "marine-air-space",
     "ncdr_alerts": "cwa-ncdr", "lightning_cwa": "cwa-ncdr", "lightning_events": "cwa-ncdr",
     "cwa_uv_daily": "cwa-ncdr",

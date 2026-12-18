@@ -1482,3 +1482,14 @@ motcmpb_nav_notices:
     - {prefix: motcmpb_nav_notices/archives/, expected_daily: false}  # 只在內容變動時存檔，週末可能整天沒變
   critical: false
   notes: 擋境外 IP；每小時；來源約 9 MB 即時產生，只在有效布告內容變動時存原檔與重寫 R2
+
+cwa_model_grids:
+  label: 氣象署模式格點存檔（WRF 3 km 風溫＋OCM 海流水溫）
+  enabled: false  # 尚未部署；上線後在 pulse-host collector.env 設 CWA_MODEL_GRIDS_ENABLED=true 再改 true
+  deployment: pulse_host  # 公開 AWS S3、免金鑰、不擋雲端 IP；啟用前 repo 預設 false
+  expected_interval_min: 180
+  supabase_tables: []  # 不寫 DB：只寫 S3 永久小檔（ADR-0026）
+  s3_prefixes:
+    - {prefix: cwa_model_grids/, expected_daily: false}  # 直接存 NetCDF 小檔（wrf3km/、ocm/ 下按初始時間日分資料夾），不是 archives/ tar；daily_report 的「昨日歸檔」檢查不適用
+  critical: false
+  notes: 氣象署 Model/ bucket 只留最新一輪 → 每輪頭段＋00Z 輪全程預報＋OCM 97 小時，裁 115–127E×19–29N 存 S3（約 20 MB/日）；詳見 docs/CWA_MODEL_GRIDS.md

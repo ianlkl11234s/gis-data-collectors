@@ -108,6 +108,7 @@ from .global_climate.ncdr_typhoon_routes import NcdrTyphoonRoutesCollector
 from .global_climate.cmems import CmemsCollector
 from .global_climate.cams import CamsCollector
 from .global_climate.noaa_gfs import NoaaGfsCollector
+from .global_climate.cwa_model_grids import CwaModelGridsCollector
 from .global_climate.climate_bake import ClimateBakeCollector
 from .global_climate.jma_amedas import JmaAmedasCollector
 from .global_climate.jma_warnings import JmaWarningsCollector
@@ -249,6 +250,7 @@ COLLECTOR_REGISTRY: Tuple[CollectorEntry, ...] = (
                    ("COPERNICUSMARINE_SERVICE_USERNAME", "COPERNICUSMARINE_SERVICE_PASSWORD")),
     CollectorEntry(CamsCollector, "CAMS 大氣化學收集器", "GLOBAL_CLIMATE_CAMS", ("CAMS_API_KEY",)),
     CollectorEntry(NoaaGfsCollector, "NOAA GFS 風場收集器", "GLOBAL_CLIMATE_NOAA_GFS"),
+    CollectorEntry(CwaModelGridsCollector, "氣象署模式格點存檔收集器（WRF 風溫＋OCM 海流）", "CWA_MODEL_GRIDS"),
     CollectorEntry(ClimateBakeCollector, "全球氣候烤圖收集器", "GLOBAL_CLIMATE_BAKE"),
     # === 日本氣象廳 JMA P0（2026-10-09，gis-platform migration 435）===
     CollectorEntry(JmaAmedasCollector, "JMA AMeDAS 10 分觀測收集器", "JAPAN_JMA_AMEDAS"),
