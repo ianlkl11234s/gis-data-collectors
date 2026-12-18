@@ -165,8 +165,9 @@ SOUND_ATLAS_DAILY_ENABLED = os.getenv('SOUND_ATLAS_DAILY_ENABLED', 'false').lowe
 SOUND_ATLAS_UPLOAD_ENABLED = os.getenv('SOUND_ATLAS_UPLOAD_ENABLED', 'false').lower() in ('true', '1', 'yes')
 # 即時每 10 分在 :x9 跑（雨量站、VD 都在 :x0 前後收、雷達幀約晚 5–10 分才公開）
 SOUND_ATLAS_LIVE_MINUTE_OFFSET = int(os.getenv('SOUND_ATLAS_LIVE_MINUTE_OFFSET', '9'))
-# 每日檔：等 02:00 軌跡凍結匯出（trails/flights/<D>.json.gz）之後
-SOUND_ATLAS_DAILY_TIME = os.getenv('SOUND_ATLAS_DAILY_TIME', '02:40')
+# 每日檔：等 02:00 軌跡凍結匯出（trails/flights/<D>.json.gz），以及 HiCloud VM 03:37 上傳河川水位歸檔
+# （river_water_level 11-30 起搬到 VM，主機沒有本機檔，只能讀 S3 歸檔）之後。2026-12-18 由 02:40 改 04:10。
+SOUND_ATLAS_DAILY_TIME = os.getenv('SOUND_ATLAS_DAILY_TIME', '04:10')
 SOUND_ATLAS_DAILY_KILL_TIMEOUT_SEC = int(os.getenv('SOUND_ATLAS_DAILY_KILL_TIMEOUT_SEC', '1800'))
 # 即時讀 live.flight_positions（唯讀、有時間窗與 LIMIT）；關掉＝飛機族標 disabled（前端無法判斷）
 # 預設關（2026-11-16 使用者決定：要讀，但部署時明確開）
