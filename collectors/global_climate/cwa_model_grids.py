@@ -517,6 +517,28 @@ def _grid_from_handle(ec, h) -> LccGrid:
 
 # --------------------------------------------------------------------------- 收集器
 
+def run_once() -> dict:
+    """子行程入口：自己建 S3 連線，跑一輪並回傳可 JSON 序列化的摘要。"""
+    from storage.s3 import S3Storage
+    proc = CwaModelGridsProcessor(S3Sink(S3Storage()), full_init_hours=_full_init_hours_from_env())
+    errors = []
+    wrf = ocm = None
+    try:
+        wrf = proc.run_wrf()
+    except Exception as e:  # 一支來源壞了不拖累另一支；最後仍 raise 讓心跳記失敗
+        errors.append(f"wrf: {e}")
+    try:
+        ocm = proc.run_ocm()
+    except NotYetPublished:
+        ocm = {"init": wrf["init"] if wrf else "", "wanted": 0, "stored": [], "bytes_down": 0, "bytes_out": 0,
+               "skipped_existing": 0, "not_yet_published": True}
+    except Exception as e:
+        errors.append(f"ocm: {e}")
+    if errors:
+        raise RuntimeError("; ".join(errors))
+    return {"wrf": _brief(wrf), "ocm": _brief(ocm)}
+
+
 class CwaModelGridsCollector(BaseCollector):
     name = "cwa_model_grids"
     interval_minutes = config.CWA_MODEL_GRIDS_INTERVAL
@@ -526,30 +548,18 @@ class CwaModelGridsCollector(BaseCollector):
     def __init__(self):
         super().__init__()
         from storage.s3 import S3Storage
-        self._s3 = S3Storage()       # 沒設 S3_BUCKET 會 raise → registry 載入失敗而不是靜默不存檔
-        self._sink = S3Sink(self._s3)
+        S3Storage()       # 沒設 S3_BUCKET 會 raise → registry 載入失敗而不是靜默不存檔
 
     def collect(self) -> dict:
-        proc = CwaModelGridsProcessor(
-            self._sink, full_init_hours=_full_init_hours_from_env())
-        errors = []
-        wrf = ocm = None
-        try:
-            wrf = proc.run_wrf()
-        except Exception as e:  # 一支來源壞了不拖累另一支；最後仍 raise 讓心跳記失敗
-            errors.append(f"wrf: {e}")
-        try:
-            ocm = proc.run_ocm()
-        except NotYetPublished:
-            ocm = {"init": wrf["init"] if wrf else "", "wanted": 0, "stored": [], "bytes_down": 0, "bytes_out": 0,
-                   "skipped_existing": 0, "not_yet_published": True}
-        except Exception as e:
-            errors.append(f"ocm: {e}")
-        if errors:
-            raise RuntimeError("; ".join(errors))
+        # 子行程跑：netCDF4／HDF5 不是 thread-safe，主程序其他執行緒（climate_bake、GFS 等）同時讀寫
+        # NetCDF 時會 segfault，整個容器重啟（2026-12-18 15:10 exit 139）。隔離後最壞只失敗這一輪。
+        from utils.isolated_task import run_isolated
+        res = run_isolated(self.name, "collectors.global_climate.cwa_model_grids:run_once",
+                           timeout=self.COLLECT_TIMEOUT - 300)
+        wrf, ocm = res["wrf"], res["ocm"]
         init_max = max(wrf["init"], ocm["init"] or wrf["init"])
         return {
-            "wrf": _brief(wrf), "ocm": _brief(ocm),
+            "wrf": wrf, "ocm": ocm,
             "bytes_down": wrf["bytes_down"] + ocm["bytes_down"],
             "bytes_out": wrf["bytes_out"] + ocm["bytes_out"],
             "collected_at": datetime.now(TAIPEI_TZ).isoformat(),
