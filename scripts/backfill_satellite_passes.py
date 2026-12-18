@@ -15,6 +15,12 @@
     python3 scripts/backfill_satellite_passes.py --start 2026-06-01    # 指定起點
     python3 scripts/backfill_satellite_passes.py --start 2026-06-13 --end 2026-06-13  # 單日
     python3 scripts/backfill_satellite_passes.py --groups YAOGAN,JILIN # 只跑特定群
+    python3 scripts/backfill_satellite_passes.py --start 2026-11-18 --end 2026-12-15 --refresh-isr
+        # 連 ISR 領海日彙總一起重算（三種名冊模式）
+
+重算日彙總前會檢查每個台北日的第一筆過境時間（utils/day_coverage）：
+保留期已清掉前幾小時的日子不重算、列在 log（2026-12-18 ISR 11-18 重算後反而變少的教訓）。
+要硬算加 --include-incomplete。
 
 執行時間預估：617 顆 × 30s 採樣 × 1 天 ≈ 1.8M SGP4 / day → ~20s/day → 78 天 ~25 分鐘。
 """
@@ -31,6 +37,7 @@ from sgp4.api import Satrec, jday
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from config import SUPABASE_DB_URL  # noqa: E402
+from utils.day_coverage import date_range, describe, incomplete_days  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
 logger = logging.getLogger(__name__)
@@ -258,12 +265,42 @@ def rebuild_daily(conn, start, end) -> int:
     return n
 
 
+ISR_TIER_MODES = ('confirmed_only', 'confirmed_plus_dual_use', 'all_non_excluded')
+
+
+def recompute_days(conn, start, end, include_incomplete: bool = False) -> list:
+    """要重算日彙總的台北日：預設去掉保留期已清掉前幾小時的日子（log 列出）。"""
+    days = date_range(start, end)
+    if include_incomplete:
+        return days
+    bad = incomplete_days(conn, 'live.satellite_passes', 'pass_start_utc', days)
+    if bad:
+        logger.warning(describe(bad) + "（要硬算加 --include-incomplete）")
+    return [d for d in days if d not in bad]
+
+
+def refresh_isr_days(conn, days, region_key: str = 'twmain_12nm') -> int:
+    n = 0
+    for d in days:
+        with conn.cursor() as cur:
+            for tier in ISR_TIER_MODES:
+                cur.execute("SELECT public.refresh_isr_satellite_passes_daily(%s::date, %s, %s)",
+                            (d, region_key, tier))
+                n += int(cur.fetchone()[0] or 0)
+        conn.commit()
+    return n
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--start', help='起始日 YYYY-MM-DD（UTC），預設 = tle_history 最早日')
     ap.add_argument('--end', help='結束日 YYYY-MM-DD（UTC，含），預設 = 昨天')
     ap.add_argument('--groups', help='逗號分隔，限定 cn_group，例 YAOGAN,JILIN')
     ap.add_argument('--skip-daily', action='store_true', help='只 insert passes 不 rebuild daily')
+    ap.add_argument('--refresh-isr', action='store_true',
+                    help='一併重算 analytics.isr_satellite_passes_daily（twmain_12nm，三種名冊模式）')
+    ap.add_argument('--include-incomplete', action='store_true',
+                    help='保留期已吃掉部分資料的日子也重算（預設跳過，避免彙總變少）')
     args = ap.parse_args()
 
     conn = psycopg2.connect(SUPABASE_DB_URL)
@@ -316,10 +353,15 @@ def main():
     n_c = update_counties_for_range(conn, start, end)
     logger.info(f"  counties 更新 {n_c} 列")
 
+    days = recompute_days(conn, start.date(), end.date(), args.include_incomplete)
     if not args.skip_daily:
         logger.info("重建 satellite_passes_daily...")
-        n_d = rebuild_daily(conn, start, end)
+        n_d = sum(rebuild_daily(conn, d, d) for d in days)
         logger.info(f"  daily rows = {n_d}")
+    if args.refresh_isr:
+        logger.info("重算 ISR 領海日彙總...")
+        n_i = refresh_isr_days(conn, days)
+        logger.info(f"  isr rows = {n_i}")
 
     logger.info(f"DONE: 新增 {total_passes} pass。")
 
