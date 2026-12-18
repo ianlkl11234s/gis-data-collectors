@@ -2,7 +2,7 @@
 
 - 即時（SOUND_ATLAS_LIVE_ENABLED）：每 10 分在 :x9 跑一次，產生當天的 slot 分片；每整點收尾時再產一份 hour 合併片。
   每天第一次跑時先發布河川基準檔（前 60 天分位數）。00:00–01:00 另替前一天跑收尾片（slot 144–149）。
-- 每日（SOUND_ATLAS_DAILY_ENABLED）：每天 02:40 在子行程重建前一天的每日檔（正本）。
+- 每日（SOUND_ATLAS_DAILY_ENABLED）：每天 04:10 在子行程重建前一天的每日檔（正本）。
 
 兩者預設只寫本機 <LOCAL_DATA_DIR>/sound_atlas/out/（dry-run）；SOUND_ATLAS_UPLOAD_ENABLED=true 才上傳 R2。
 """
