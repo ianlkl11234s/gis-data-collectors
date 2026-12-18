@@ -1,0 +1,33 @@
+[{
+    "Department": "新北市新莊戶政事務所",  
+    "Services": [{
+            "ServiceName":"綜合受理",
+            "WaitingCount":"16",
+            "CurrentNo":"0224"
+     },
+     {
+            "ServiceName":"簡易櫃檯",
+            "WaitingCount":"2",
+            "CurrentNo":"1006"
+        
+     },
+     {            
+            "ServiceName":"自然人憑證",
+            "WaitingCount":"0",
+            "CurrentNo":"2022"
+        
+     },
+     {            
+            "ServiceName":"",
+            "WaitingCount":"",
+            "CurrentNo":""
+        
+     },
+     {            
+            "ServiceName":"",
+            "WaitingCount":"",
+            "CurrentNo":""
+        
+     }],
+     "CurrentTime": "202612181400"
+}]

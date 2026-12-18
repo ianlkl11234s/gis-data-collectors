@@ -1,0 +1,47 @@
+[
+ {
+  "Agency_Codes": "301020200G",
+  "mainname": "玉山線",
+  "name": "玉山前峰單日往返(塔塔加 - 玉山前峰 - 塔塔加 )",
+  "APPLYCHK": "須要申請",
+  "linestatus": "關閉",
+  "is_cpami_Fixedclimb": "須要申請",
+  "is_forest_area_list": "不須要申請",
+  "is_forest_camp": "不須要申請",
+  "is_npa_places": "須要申請",
+  "Climbinglevel": "第3級",
+  "ProductURL": "https://hike.taiwan.gov.tw/information_1.aspx?c_id=3",
+  "URL": "https://hike.taiwan.gov.tw/apply_1.aspx?search=3",
+  "Remark": "玉山前峰登山口距前峰雖僅0.8公里，但步道坡度較陡，其間有亂石坡，需陡上約360公尺，由海拔約2,877公尺(前峰登山口)登上標高3,239公尺的玉山前峰。單程步行約1.5小時登頂，山頂可眺望玉山主峰及西峰。\r\n本路線往返約需5小時，為安全考量，若自登山口起登3小時仍未抵達玉山前峰者，請一律折返下山。 \r\n<a href=\"https://www.ysnp.gov.tw/Trail/7fa5c242-df1a-4a8e-bcab-32dc55b1f7b6?Tab=5\" target=\"_blank\">[登山路線路況]</a>\r\n<a href=\"https://www.ysnp.gov.tw/Highway/C001300\" target=\"_blank\">[園區路況]</a>"
+ },
+ {
+  "Agency_Codes": "301020200G",
+  "mainname": "玉山線",
+  "name": "玉山線單日往返(塔塔加 - 玉山線 - 塔塔加)",
+  "APPLYCHK": "須要申請",
+  "linestatus": "關閉",
+  "is_cpami_Fixedclimb": "須要申請",
+  "is_forest_area_list": "不須要申請",
+  "is_forest_camp": "不須要申請",
+  "is_npa_places": "須要申請",
+  "Climbinglevel": "第3級",
+  "ProductURL": "https://hike.taiwan.gov.tw/information_1.aspx?c_id=4",
+  "URL": "https://hike.taiwan.gov.tw/apply_1.aspx?search=4",
+  "Remark": "一、單日往返入園時間原則為上午5時以後，出園時間原則為下午17時以前。為安全考量，上午10時以前未抵達排雲山莊者，請一律折返下山。\r\n二、每年1~3月間因適逢雪季期間，暫停玉山主(西)峰單日往返入園活動。\r\n<a href=\"https://www.ysnp.gov.tw/Trail/7fa5c242-df1a-4a8e-bcab-32dc55b1f7b6?Tab=5\" target=\"_blank\">[登山路線路況]</a>\r\n<a href=\"https://www.ysnp.gov.tw/Highway/C001300\" target=\"_blank\">[園區路況]</a>"
+ },
+ {
+  "Agency_Codes": "301020200G",
+  "mainname": "玉山線",
+  "name": "2~5天(塔塔加 - 玉山線 - 塔塔加)",
+  "APPLYCHK": "須要申請",
+  "linestatus": "關閉",
+  "is_cpami_Fixedclimb": "須要申請",
+  "is_forest_area_list": "不須要申請",
+  "is_forest_camp": "不須要申請",
+  "is_npa_places": "須要申請",
+  "Climbinglevel": "第4級",
+  "ProductURL": "https://hike.taiwan.gov.tw/information_1.aspx?c_id=2",
+  "URL": "https://hike.taiwan.gov.tw/apply_1.aspx?search=2",
+  "Remark": "<a href=\"https://www.ysnp.gov.tw/Trail/7fa5c242-df1a-4a8e-bcab-32dc55b1f7b6?Tab=5\" target=\"_blank\">[登山路線路況]</a>\r\n<a href=\"https://www.ysnp.gov.tw/Highway/C001300\" target=\"_blank\">[園區路況]</a>"
+ }
+]

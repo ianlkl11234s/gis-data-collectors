@@ -76,7 +76,9 @@ HICLOUD_VM_COLLECTORS = frozenset({
 # fire119：HiCloud VM 專用 runner（external/fire119_vm/），主 repo 沒有 collector／toggle。
 # freeway_*：HiCloud VM 專用 runner（external/freeway_tisv_vm/），只歸檔 S3、不經 BaseCollector。
 # road_excavation：HiCloud VM 專用 runner（external/road_excavation_vm/），解析邏輯在 utils/road_excavation.py，沒有 BaseCollector／toggle。
-NON_COLLECTOR_TASKS = frozenset({"gfw_hourly_publish", "fire119", "road_excavation", "freeway_tdcs", "freeway_tdcs_m06a", "freeway_motc20"})
+# tw_live_archive：HiCloud VM 專用 runner（external/tw_live_archive_vm/），5 組只存原始檔的即時資料，沒有 BaseCollector／toggle。
+NON_COLLECTOR_TASKS = frozenset({"gfw_hourly_publish", "fire119", "road_excavation", "freeway_tdcs", "freeway_tdcs_m06a", "freeway_motc20",
+                                 "tpe_flights", "tymc_trains", "wra_catchment_rain", "office_queues", "yushan_trails"})
 
 # 自動管理區塊的標記（用來判斷是否已寫過區塊標頭，維持冪等）
 _AUTO_SECTION_MARKER = "# 自動同步補回（scripts/sync_cross_layer_map.py）"

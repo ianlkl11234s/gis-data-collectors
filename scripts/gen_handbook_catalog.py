@@ -121,6 +121,11 @@ SOURCES_DOC = {
     "freeway_tdcs": "gov-misc",  # HiCloud VM 專用 runner（external/freeway_tisv_vm/）
     "freeway_tdcs_m06a": "gov-misc",
     "freeway_motc20": "gov-misc",
+    "tpe_flights": "gov-misc",  # HiCloud VM 專用 runner（external/tw_live_archive_vm/）
+    "tymc_trains": "gov-misc",
+    "wra_catchment_rain": "gov-misc",
+    "office_queues": "gov-misc",
+    "yushan_trails": "gov-misc",
 }
 
 DEPLOYMENT_LABEL = {"pulse_host": "pulse-host", "hicloud_vm": "VM", "disabled": "停用"}

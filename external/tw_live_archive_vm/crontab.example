@@ -1,0 +1,20 @@
+# ─── tw_live_archive cron BEGIN ───
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# 時區：以下時間都是 VM 本機時間，部署前確認 VM 是 Asia/Taipei（`timedatectl`）；若是 UTC 要整組換算。
+# 每個來源一把鎖、各自 timeout／MemoryMax，見 run_live_archive.sh。第二個參數是啟動前延遲秒數（錯開別人的整分鐘）。
+# 錯開現況：waste */2、ship */10、isohe :08/:18/…、immigration :07、taipower :01/:06/…、wra :09/:19/…、er-hospital :02/:17/:32/:47、
+#           taichung-microsensors :05/:15/…、road-excavation :23/:53（+35s）、tw-live :27、fire119 每分鐘 +25s。
+# 桃機航班：每 5 分（:04/:09/…，+50 秒）
+4-59/5 * * * * /opt/tw-live-archive/run_live_archive.sh tpe_flights 50
+# 桃捷列車：每分鐘（+45 秒）；收班時段回空物件屬預期（00:00–05:30 台北時間內不算失敗）
+* * * * * /opt/tw-live-archive/run_live_archive.sh tymc_trains 45
+# 水利署集水區雨量：每 6 小時（05:47／11:47／17:47／23:47）；避開 06:11–08:40 的 freeway tdcs 大下載與 07:00 健康報告
+47 5,11,17,23 * * * /opt/tw-live-archive/run_live_archive.sh wra_catchment_rain 0
+# 等候人數：週一到週五 08:00–17:55 每 5 分（:03/:08/…，+15 秒）；各所請求循序（單所 8 秒逾時、間隔 0.3 秒、整輪預算 180 秒）
+3-58/5 8-17 * * 1-5 /opt/tw-live-archive/run_live_archive.sh office_queues 15
+# 玉山路線狀態：每小時 :37
+37 * * * * /opt/tw-live-archive/run_live_archive.sh yushan_trails 0
+# 歸檔：03:43（03:00–03:41 已有 ship、waste、isohe、immigration、cdc、moa、taipower、road-excavation、fire119、er-hospital、wra、taichung、freeway）
+43 3 * * * cd /opt/tw-live-archive && /usr/bin/nice -n 10 /usr/bin/python3 ./archive_live_archive.py >> /var/log/tw-live-archive/archive.log 2>&1
+# ─── tw_live_archive cron END ───

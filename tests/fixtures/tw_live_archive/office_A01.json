@@ -1,0 +1,33 @@
+﻿[{
+    "Department": "板橋戶政-本所",  
+    "Services": [{
+            "ServiceName":"綜合受理",
+            "WaitingCount":"10",
+            "CurrentNo":"0255"
+     },
+     {
+            "ServiceName":"簡易櫃檯",
+            "WaitingCount":"00",
+            "CurrentNo":"0701"
+        
+     },
+     {            
+            "ServiceName":"",
+            "WaitingCount":"",
+            "CurrentNo":""
+        
+     },
+     {            
+            "ServiceName":"",
+            "WaitingCount":"",
+            "CurrentNo":""
+        
+     },
+     {            
+            "ServiceName":"",
+            "WaitingCount":"",
+            "CurrentNo":""
+        
+     }],
+     "CurrentTime": "202612181352"
+}]
