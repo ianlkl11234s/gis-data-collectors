@@ -66,7 +66,7 @@ def test_missing_items_skips_existing_keys():
 
 def test_full_init_hours_env(monkeypatch):
     monkeypatch.delenv("CWA_MODEL_GRIDS_FULL_INIT_HOURS", raising=False)
-    assert m._full_init_hours_from_env() == (0,)
+    assert m._full_init_hours_from_env() == ()
     monkeypatch.setenv("CWA_MODEL_GRIDS_FULL_INIT_HOURS", "0, 12")
     assert m._full_init_hours_from_env() == (0, 12)
     monkeypatch.setenv("CWA_MODEL_GRIDS_FULL_INIT_HOURS", "none")
