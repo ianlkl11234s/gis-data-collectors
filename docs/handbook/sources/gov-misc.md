@@ -199,8 +199,8 @@ TDCS M06A 旅次路徑（逐趟，約 134 MB gz／天）：與 `freeway_tdcs` �
 ### office_queues
 戶政事務所與領事事務局現場等候人數：新北戶政索引（data.ntpc.gov.tw，`waiting_number` 欄為各所 JSON 網址）＋外交部領事事務局 RSS。VM 版、只存原始檔。
 
-- 頻率：週一到週五 08:00–17:55 每 5 分鐘；索引一個台北日抓一次並快取。各所請求循序、間隔 1 秒；只抓 https 且主機在白名單內的網址。
-- 已知坑：2026-12-18 索引 28 所中只有 3 所是 https（`www.sdcsolution.com.tw`），其餘 25 所是 `http://*.url.tw`（Big5 編碼），依規則略過並記入 heartbeat 的 `skipped_policy`；放寬與否由站主決定。臺北市不做。
+- 頻率：週一到週五 08:00–17:55 每 5 分鐘；索引一個台北日抓一次並快取。各所請求循序（單所 8 秒逾時、不重試、間隔 0.3 秒、整輪預算 180 秒）；只發 https，白名單內主機的 http 網址升級成 https。
+- 已知坑：索引 28 列、27 個不重複網址（兩個北大工作站共用一個，心跳 `shared_urls` 有記）；25 列原為 `http://*.url.tw`（Big5 編碼，須 https＋自訂 UA，curl 預設 UA 回 500），升級 https 後 2026-12-18 全部 200。只有領事局失敗、索引失敗且無快取、或各所失敗超過 20% 才 exit 1，少數小站壞記 `partial`（exit 0）。臺北市不做。
 
 ### yushan_trails
 玉山路線狀態（內政部 `opdadm.moi.gov.tw` 開放資料，JSON，約 18 條路線）。VM 版、只存原始檔；每小時，內容多半不變。

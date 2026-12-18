@@ -265,62 +265,130 @@ def test_redirect_to_other_host_is_blocked(LA):
 # ─── office_queues ───────────────────────────────────────────────────────────
 
 def office_table(LA, **over):
-    specs, _ = LA.office_specs_from_index(fx("office_index.csv"))
+    specs, _, _ = LA.office_specs_from_index(fx("office_index.csv"))
     t = {LA.INDEX_URL: fx("office_index.csv"), LA.BOCA_URL: fx("boca.xml")}
     t.update({s.url: fx("office_A01.json") for s in specs})
     t.update(over)
     return t
 
 
-def test_office_index_only_https_whitelisted_urls(LA):
-    specs, skipped = LA.office_specs_from_index(fx("office_index.csv"))
-    assert [s.name for s in specs] == ["A01", "A02", "A03"]
-    assert len(skipped) == 25 and all("只允許 https" in s["reason"] or s["reason"] == "duplicate_url" for s in skipped)
-    assert any(s["reason"] == "duplicate_url" for s in skipped)              # 三峽北大工作站網址重複
+def office_hb(LA, day=NOON, i=-1):
+    hb = heartbeats(LA, "office_queues", day)[i]
+    return hb, {p["part"]: p for p in hb["parts"]}
+
+
+def test_office_index_upgrades_whitelisted_http_to_https(LA):
+    specs, skipped, shared = LA.office_specs_from_index(fx("office_index.csv"))
+    assert len(specs) == 27 and skipped == []                                # 28 列、27 個不重複網址
+    assert all(s.url.startswith("https://") for s in specs)
+    assert any(s.url == "https://www.xinzhuang.url.tw/Xinzhuang.json" for s in specs)
+    assert shared == [{"url": "https://www.sanxia.url.tw/image/Sanxia_1.json", "offices": ["樹林北大工作站", "三峽北大工作站"]}]
+    assert all(s.attempts == 1 and s.timeout == 8 for s in specs)
+    assert "*" not in "".join(LA.OFFICE_HOSTS)
+
+
+def test_office_unknown_host_still_rejected_and_non_http_schemes(LA):
+    rows = [("甲", "http://www.evil.url.tw/a.json"), ("乙", "https://www.evil.example/a.json"),
+            ("丙", "ftp://www.xinzhuang.url.tw/a.json"), ("丁", "http://www.xinzhuang.url.tw/ok.json"),
+            ("戊", "")] + [(f"所{n}", f"http://www.zhon.url.tw/Z{n}.json") for n in range(10)]
+    csvb = "number,x,household_registration_office,waiting_number\n" + "".join(
+        f"{i},c,{o},{u}\n" for i, (o, u) in enumerate(rows))
+    specs, skipped, _ = LA.office_specs_from_index(csvb.encode())
+    assert len(specs) == 11 and all(s.url.startswith("https://") for s in specs)
+    assert [k["office"] for k in skipped] == ["甲", "乙", "丙", "戊"]
+    assert any("主機不在白名單" in k["reason"] for k in skipped[:2])
+
+
+def test_office_http_url_never_requested(LA, monkeypatch):
+    net = install(LA, monkeypatch, office_table(LA))
+    LA.run_source("office_queues", NOON)
+    assert net.calls and all(c.startswith("https://") for c in net.calls)
+    with pytest.raises(LA.FetchError):                                       # 即使有人直接叫 http_get 也不行
+        LA.http_get("http://www.xinzhuang.url.tw/Xinzhuang.json", LA.OFFICE_HOSTS)
 
 
 def test_office_run_saves_parts_and_index_once_per_day(LA, monkeypatch):
-    t = office_table(LA)
-    net = install(LA, monkeypatch, t)
+    net = install(LA, monkeypatch, office_table(LA))
     assert LA.run_source("office_queues", NOON) == 0
     names = sorted(f.name.split("_", 3)[-1].split(".")[0] for f in raw_files(LA, "office_queues", NOON))
-    assert names == ["A01", "A02", "A03", "boca", "index"]
-    hb = heartbeats(LA, "office_queues", NOON)[0]
-    assert hb["skipped_policy"] == 25 and len(hb["skipped_policy_detail"]) == 25
-    n_index = net.calls.count(LA.INDEX_URL)
+    assert len(names) == 27 + 2 and "boca" in names and "index" in names
+    hb, parts = office_hb(LA)
+    assert hb["status"] == "ok" and hb["skipped_policy"] == 0
+    assert hb["shared_urls"][0]["offices"] == ["樹林北大工作站", "三峽北大工作站"]   # 心跳留下哪兩所共用
     assert LA.run_source("office_queues", NOON + timedelta(minutes=5)) == 0
-    assert net.calls.count(LA.INDEX_URL) == n_index == 1                     # 同一台北日只抓一次索引
-    hb2 = heartbeats(LA, "office_queues", NOON)[1]
-    assert hb2["skipped_policy"] == 25 and "skipped_policy_detail" not in hb2
-    assert all(p["status"] == "unchanged" for p in hb2["parts"])
-    assert all(c.startswith("https://") for c in net.calls)
+    assert net.calls.count(LA.INDEX_URL) == 1                                # 同一台北日只抓一次索引
+    hb2, parts2 = office_hb(LA)
+    assert "shared_urls" not in hb2 and all(p["status"] == "unchanged" for p in parts2.values())
 
 
-def test_office_partial_failure_exit1_but_good_parts_saved(LA, monkeypatch):
-    specs, _ = LA.office_specs_from_index(fx("office_index.csv"))
-    install(LA, monkeypatch, office_table(LA, **{specs[1].url: b"<html>Request Rejected</html>"}))
+def test_office_one_bad_small_site_is_partial_exit0(LA, monkeypatch, caplog):
+    caplog.set_level("INFO")
+    specs, _, _ = LA.office_specs_from_index(fx("office_index.csv"))
+    install(LA, monkeypatch, office_table(LA, **{specs[1].url: LA.FetchError("timed out")}))
+    assert LA.run_source("office_queues", NOON) == 0
+    hb, parts = office_hb(LA)
+    assert hb["status"] == "partial" and parts[specs[1].name]["status"] == "failed" and parts["boca"]["status"] == "saved"
+    msgs = [(r.levelname, r.getMessage()) for r in caplog.records]
+    assert any(l == "WARNING" and "partial" in m for l, m in msgs)
+    assert any(l == "INFO" and ": ok " in m for l, m in msgs) and not any(l == "ERROR" for l, m in msgs)
+
+
+def test_office_html_block_page_from_one_site_is_partial(LA, monkeypatch):
+    specs, _, _ = LA.office_specs_from_index(fx("office_index.csv"))
+    install(LA, monkeypatch, office_table(LA, **{specs[2].url: BAD["html"]}))
+    assert LA.run_source("office_queues", NOON) == 0
+    assert office_hb(LA)[0]["status"] == "partial"
+
+
+def test_office_failure_ratio_threshold(LA, monkeypatch):
+    specs, _, _ = LA.office_specs_from_index(fx("office_index.csv"))
+    bad = lambda n: {s.url: LA.FetchError("down") for s in specs[:n]}       # 27 所：5 所＝18.5%、6 所＝22.2%
+    net = install(LA, monkeypatch, office_table(LA, **bad(5)))
+    assert LA.run_source("office_queues", NOON) == 0 and office_hb(LA)[0]["status"] == "partial"
+    net.table.update(bad(6))
+    assert LA.run_source("office_queues", NOON + timedelta(minutes=5)) == 1
+    assert office_hb(LA)[0]["status"] == "failed"
+
+
+def test_office_boca_failure_exit1(LA, monkeypatch):
+    install(LA, monkeypatch, office_table(LA, **{LA.BOCA_URL: LA.FetchError("HTTP 500")}))
     assert LA.run_source("office_queues", NOON) == 1
-    st = {p["part"]: p["status"] for p in heartbeats(LA, "office_queues", NOON)[0]["parts"]}
-    assert st["A02"] == "failed" and st["A01"] == "saved" and st["boca"] == "saved"
+    hb, parts = office_hb(LA)
+    assert hb["status"] == "failed" and parts["A01"]["status"] == "saved"
 
 
-def test_office_index_failure_uses_cached_offices_and_fails_run(LA, monkeypatch):
+def test_office_index_failure_with_cache_is_partial_without_cache_is_failure(LA, monkeypatch):
     net = install(LA, monkeypatch, office_table(LA))
+    nxt = NOON + timedelta(days=1)
     LA.run_source("office_queues", NOON)
     net.table[LA.INDEX_URL] = b"<html>blocked</html>"
-    next_day = NOON + timedelta(days=1)
-    assert LA.run_source("office_queues", next_day) == 1
-    st = {p["part"]: p["status"] for p in heartbeats(LA, "office_queues", next_day)[0]["parts"]}
-    assert st["index"] == "failed" and st["A01"] == "saved" and st["boca"] == "saved"
-    assert LA.load_state("office_queues")["index_day"] == "2026-12-18"        # 失敗不推進，下一輪重抓
+    assert LA.run_source("office_queues", nxt) == 0                          # 有快取：沿用，記 partial
+    hb, parts = office_hb(LA, nxt)
+    assert hb["status"] == "partial" and parts["index"]["status"] == "failed" and parts["A01"]["status"] == "saved"
+    assert LA.load_state("office_queues")["index_day"] == "2026-12-18"       # 失敗不推進，下一輪重抓
+    (LA.STATE_DIR / "office_queues.json").unlink()                           # 無快取
+    assert LA.run_source("office_queues", nxt + timedelta(minutes=5)) == 1
 
 
-def test_office_policy_host_not_widened(LA):
-    csvb = "number,x,household_registration_office,waiting_number\n" + "".join(
-        f"{i},c,所{i},{u}\n" for i, u in enumerate(
-            ["https://evil.example/a.json", "http://www.sdcsolution.com.tw/hrjson/A01.json"] + [f"https://www.sdcsolution.com.tw/hrjson/A{n}.json" for n in range(10, 20)]))
-    specs, skipped = LA.office_specs_from_index(csvb.encode())
-    assert len(specs) == 10 and len(skipped) == 2
+def test_office_budget_exhausted_still_writes_heartbeat(LA, monkeypatch):
+    import types
+    clock = {"t": 0.0}
+    monkeypatch.setattr(LA, "time", types.SimpleNamespace(monotonic=lambda: clock["t"], sleep=lambda s: None))
+    base = Net(LA, office_table(LA))
+
+    def slow(url, hosts, timeout=40, attempts=2):
+        clock["t"] += 50                                                     # 每個請求「花」50 秒
+        return base(url, hosts, timeout, attempts)
+
+    monkeypatch.setattr(LA, "http_get", slow)
+    assert LA.run_source("office_queues", NOON) == 1                         # 其餘小站全砍 → 超過 20%
+    hb, parts = office_hb(LA)
+    assert hb["status"] == "failed" and hb["budget_exhausted"] is True
+    over = [p for p in hb["parts"] if p["status"] == "failed"]
+    assert over and all(p["error"].startswith("budget") for p in over)
+    assert len(base.calls) == 4                                              # index、boca、2 所；之後不再發請求
+    assert (LA.STATE_DIR / "office_queues.json").exists()                    # state 也寫了
+    assert len(raw_files(LA, "office_queues", NOON)) == 4
 
 
 def test_boca_and_office_validators_reject_html_and_wrong_root(LA):
@@ -334,9 +402,17 @@ def test_boca_and_office_validators_reject_html_and_wrong_root(LA):
         LA.validate_boca(b"<?xml version='1.0'?><feed></feed>", NOON)
 
 
-def test_big5_body_is_stored_untouched(LA):
-    body = '[{"Department":"新北市新莊戶政事務所","Services":[]}]'.encode("cp950")
-    assert LA.validate_office(body, NOON)["services"] == 0
+def test_big5_body_validates_and_is_stored_untouched(LA, monkeypatch):
+    body = fx("office_xinzhuang_big5.json")
+    with pytest.raises(UnicodeDecodeError):
+        body.decode("utf-8")
+    assert LA.validate_office(body, NOON)["services"] >= 1
+    specs, _, _ = LA.office_specs_from_index(fx("office_index.csv"))
+    xz = next(s for s in specs if "xinzhuang" in s.url and s.url.endswith("Xinzhuang.json"))
+    install(LA, monkeypatch, office_table(LA, **{xz.url: body}))
+    assert LA.run_source("office_queues", NOON) == 0
+    (f,) = [f for f in raw_files(LA, "office_queues", NOON) if f.name.endswith(f"_{xz.name}.json.gz")]
+    assert gzip.decompress(f.read_bytes()) == body                           # Big5 原位元組
 
 
 # ─── 歸檔 ────────────────────────────────────────────────────────────────────

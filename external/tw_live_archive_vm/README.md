@@ -9,7 +9,7 @@
 | `tpe_flights` | 桃機整日航班表 CSV（2,583 列） | 每 5 分（:04/:09/…，+50 秒） | 381 KB（gz 42.7 KB） |
 | `tymc_trains` | 桃捷列車位置 JSON（`TRAIN_xxx`，19 列車） | 每分鐘（+45 秒） | 4.7 KB（gz 0.5 KB） |
 | `wra_catchment_rain` | 水利署 178988／178989／178990 三份 JSON（598／7,566／676 列，各 26 個時次） | 05:47、11:47、17:47、23:47 | 174 KB／2.1 MB／189 KB（gz 4.4／49.6／4.7 KB） |
-| `office_queues` | 新北戶政各所＋外交部領事局 RSS＋索引 CSV | 週一到五 08:00–17:55 每 5 分（:03/:08/…，+15 秒） | 約 6.5 KB（含索引；平常 4 個請求） |
+| `office_queues` | 新北戶政 27 個不重複網址（28 所）＋外交部領事局 RSS＋索引 CSV | 週一到五 08:00–17:55 每 5 分（:03/:08/…，+15 秒） | 單輪約 22 KB（gz 6.6 KB），29 個請求約 12 秒 |
 | `yushan_trails` | 玉山路線狀態 JSON（18 條） | 每小時 :37 | 24 KB（gz 4 KB） |
 
 ## 本機檔案與心跳
@@ -32,7 +32,9 @@
 
 - **tymc_trains 收班**：台北 00:00–05:30 內「有效 JSON 但 0 列車」記 `empty_ok`（不存檔、不算失敗）；營運時段空物件、0 位元組、非 JSON、非物件都算失敗。窗口在 `live_archive.py` 的 `TYMC_OFF_SERVICE`，**夜間實際回應尚未觀察**（見「沒驗到」）。
 - **wra_catchment_rain**：網址只用 `?format=JSON`，不可帶 `sort=`（F5 會擋）；每次約 26 個時次、相鄰兩次重疊，6 小時一次不會漏。三份循序抓、間隔 2 秒。
-- **office_queues**：新北索引一個台北日抓一次並快取各所網址；各所請求循序、間隔 1 秒。**索引 28 所中只有 3 所符合「https＋白名單」（`www.sdcsolution.com.tw`），另 25 所是 `http://*.url.tw`（Big5）依規則略過**，數量記在每輪 heartbeat 的 `skipped_policy`，清單在抓到索引那輪的 `skipped_policy_detail`。索引抓失敗時沿用快取、並把本輪記為失敗（下一輪重抓索引）。臺北市不做。
+- **office_queues**：新北索引一個台北日抓一次並快取各所網址（28 列、27 個不重複網址；`樹林北大工作站`與`三峽北大工作站`共用同一網址，只抓一次，心跳 `shared_urls` 記下是哪兩所）。**只發 https**：白名單 `OFFICE_HOSTS` 逐一列出 18 個實際主機名（不用萬用字元），索引裡 http 的 `*.url.tw` 網址對白名單內主機升級成 https 再抓（2026-12-18 站主實測 http 會 302、https 回 200；UA 必須是 `GIS-DataCollectors/1.0 (…)`，curl 預設 UA 會 500）；redirect 每跳重檢查。不在白名單的新主機、非 http／https 的網址略過，記在心跳的 `skipped_policy`（清單在抓到索引那輪的 `skipped_policy_detail`）。Big5 回應照原位元組存，驗證時可解 Big5（cp950）。臺北市不做。
+  - 逾時防護：各所 timeout 8 秒、不重試、間隔 0.3 秒；領事局先抓；**整輪預算 180 秒**（wrapper 的 timeout 是 240 秒，SIGTERM 不會跑 finally），超過就把剩下的記為 failed（原因 `budget`、心跳 `budget_exhausted: true`），照常寫 state 與 heartbeat 後結束。
+  - 告警門檻：只有**領事局失敗、索引失敗且無快取、或各所失敗超過 20%** 才 exit 1（`FAILED`）；其餘（少數小站壞、索引失敗但有快取）心跳記 `status=partial`、log 印 `[INFO] office_queues: ok …` 加一行 `[WARNING] office_queues: partial: …`、exit 0，health_report 的成功行判讀不用改。
 
 ## 資源（VM 1 核 920 MB，忙時可用不到 300 MB）
 
@@ -47,10 +49,10 @@
 | tpe_flights | 288 份（每份都不同的上限） | 約 12.3 MB |
 | tymc_trains | 1,440 份 | 約 0.75 MB |
 | wra_catchment_rain | 12 份 | 約 0.23 MB |
-| office_queues | 約 120 輪 × 3–4 份（平日） | 約 0.2 MB |
+| office_queues | 約 120 輪 × 28 份（平日；各所內容多半每輪都在變） | 約 0.8 MB |
 | yushan_trails | 最多 24 份 | 最多 0.1 MB |
 | heartbeat.jsonl（五個合計） | — | 壓縮前約 1.2 MB |
-| **合計** | | **約 14–15 MB／日（約 5 GB／年）**；本機最多 2 個日期目錄約 30 MB |
+| **合計** | | **約 15 MB／日（約 5 GB／年）**；本機最多 2 個日期目錄約 30 MB |
 
 航班若多數輪內容相同，量會低很多（首次上線後看實際 `unchanged` 比例再回填）。
 
@@ -86,3 +88,4 @@
 - VM 上的實測：Linux RSS、`systemd-run MemoryMax=100M` 是否足夠、wra 從 VM 出口是否被擋、VM 時區。
 - 航班內容實際每 5 分鐘變動的比例（影響每日量級）。
 - 假日／國定假日的戶政人數（只靠 cron 的週一到週五，不判斷國定假日）。
+- 27 個戶政所網址從 VM 出口是否都回 200（本機＋站主實測是 200）；各所平日白天以外的回應與長期失敗率（20% 門檻是估的）。

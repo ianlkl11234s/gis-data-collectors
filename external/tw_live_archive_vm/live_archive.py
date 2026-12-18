@@ -58,10 +58,21 @@ HEARTBEAT = "heartbeat.jsonl"
 # 桃捷收班時段（台北時間）：此段內「有效 JSON 但 0 列車」視為收班、不是錯誤。未在夜間實測，見 README「沒驗到」。
 TYMC_OFF_SERVICE = ((0, 0), (5, 30))
 
-# 新北戶政索引裡的各所網址：只收 https 且主機在此清單。2026-12-18 實測 28 個所只有 3 個（sdcsolution.com.tw）符合，
-# 另 25 個是 http://*.url.tw（Big5），依規則略過並記入 heartbeat；要不要放寬是站主的決定，見 README。
-OFFICE_HOSTS = frozenset({"www.sdcsolution.com.tw"})
-OFFICE_GAP_S = 1.0                  # 同一輪各請求之間的間隔
+# 新北戶政索引裡的各所網址：只發 https，且主機必須逐一列在此清單（不用萬用字元）。
+# 2026-12-18 索引 28 列：3 列本來就是 https（sdcsolution.com.tw），25 列是 http://*.url.tw（Big5）；
+# 站主實測這些 url.tw 主機換成 https 全部回 200（http 會 302）。白名單內主機的 http 網址升級成 https 再抓；
+# 不在清單的新主機照舊略過並記入 heartbeat。
+OFFICE_HOSTS = frozenset({
+    "www.sdcsolution.com.tw",
+    "www.jinshan.url.tw", "www.linkou.url.tw", "www.ntpc517.url.tw", "www.sanxia.url.tw", "www.shulin.url.tw",
+    "www.sindian.url.tw", "www.taishan.url.tw", "www.tamsuihousehold.url.tw", "www.tpc503.url.tw",
+    "www.tpc510.url.tw", "www.tpclujhou.url.tw", "www.wugu.url.tw", "www.xinzhuang.url.tw",
+    "www.xizhiris.url.tw", "www.ydhro.url.tw", "www.yingge.url.tw", "www.zhon.url.tw",
+})
+OFFICE_GAP_S = 0.3                  # 同一輪各請求之間的間隔
+OFFICE_TIMEOUT_S = 8                # 單一戶政所請求逾時（不重試，下一輪 5 分鐘後再來）
+RUN_BUDGET_S = {"office_queues": 180}   # 整輪時間預算；wrapper 的 timeout 是 240 秒，SIGTERM 不會跑 finally
+OFFICE_FAIL_RATIO = 0.2             # 各所失敗比例超過這個才算整組告警（exit 1）
 INDEX_URL = "https://data.ntpc.gov.tw/api/datasets/3121c2fa-feac-487b-8495-731830a43b0f/csv/file"
 BOCA_URL = "https://www.boca.gov.tw/sp-wain-board-rss-1.xml"
 
@@ -327,30 +338,41 @@ GAP_S = {"wra_catchment_rain": 2.0, "office_queues": OFFICE_GAP_S}
 SOURCES = tuple(SIMPLE) + ("office_queues",)
 
 
-def office_specs_from_index(body: bytes) -> tuple[list[PartSpec], list[dict]]:
-    """索引 CSV → (可抓的各所 PartSpec, 依規則略過的清單)。只收 https＋白名單主機；同網址去重。"""
+def _office_spec(name: str, url: str) -> PartSpec:
+    return PartSpec(name, url, "json", validate_office, OFFICE_HOSTS, attempts=1, timeout=OFFICE_TIMEOUT_S)
+
+
+def office_specs_from_index(body: bytes) -> tuple[list[PartSpec], list[dict], list[dict]]:
+    """索引 CSV → (可抓的各所 PartSpec, 依規則略過的清單, 共用同一網址的清單)。
+
+    白名單內主機的 http 網址升級成 https（`upgraded_from` 記原網址）；其餘非 https 或不在白名單的略過。
+    """
     rows = list(csv.DictReader(io.StringIO(_text(body))))
-    specs, skipped, seen, used = [], [], set(), set()
+    specs, skipped, shared, owner, used = [], [], [], {}, set()
     for r in rows:
-        url = (r.get("waiting_number") or "").strip()
+        raw = (r.get("waiting_number") or "").strip()
         office = (r.get("household_registration_office") or "").strip()
-        if not url or url in seen:
-            if url:
-                skipped.append({"office": office, "url": url, "reason": "duplicate_url"})
+        if not raw:
+            skipped.append({"office": office, "url": raw, "reason": "empty_url"})
             continue
-        seen.add(url)
+        p = parse.urlsplit(raw)
+        url = parse.urlunsplit(("https",) + tuple(p)[1:]) if p.scheme == "http" and (p.hostname or "").lower() in OFFICE_HOSTS else raw
+        if url in owner:
+            shared.append({"url": url, "offices": [owner[url], office]})
+            continue
         try:
             check_url(url, OFFICE_HOSTS)
         except FetchError as e:
-            skipped.append({"office": office, "url": url, "reason": str(e)})
+            skipped.append({"office": office, "url": raw, "reason": str(e)})
             continue
+        owner[url] = office
         stem = re.sub(r"[^A-Za-z0-9_-]", "_", Path(parse.urlsplit(url).path).stem) or "office"
         name, i = stem, 2
         while name in used:
             name, i = f"{stem}-{i}", i + 1
         used.add(name)
-        specs.append(PartSpec(name, url, "json", validate_office, OFFICE_HOSTS, attempts=2, timeout=30))
-    return specs, skipped
+        specs.append(_office_spec(name, url))
+    return specs, skipped, shared
 
 
 # ─── 狀態、存檔、心跳 ────────────────────────────────────────────────────────
@@ -435,43 +457,69 @@ def process_part(source: str, spec: PartSpec, now: datetime, state: dict) -> tup
     return ent, body
 
 
+def _verdict(source: str, results: list[dict], had_cache: bool) -> tuple[str, list[dict], list[dict]]:
+    """回 (status, 失敗項, 讓整輪 exit 1 的項目)。office_queues 容忍少數小站失敗（partial、exit 0）；其他來源任一失敗即 failed。"""
+    failed = [r for r in results if r["status"] == "failed"]
+    if not failed:
+        return "ok", failed, []
+    if source != "office_queues":
+        return "failed", failed, failed
+    hard = [r for r in failed if r["part"] == "boca" or (r["part"] == "index" and not had_cache)]
+    offices = [r for r in results if r["part"] not in ("index", "boca")]
+    bad = [r for r in offices if r["status"] == "failed"]
+    if offices and len(bad) / len(offices) > OFFICE_FAIL_RATIO:
+        hard += bad
+    return ("failed" if hard else "partial"), failed, hard
+
+
 def run_source(source: str, now: Optional[datetime] = None) -> int:
     now = (now or datetime.now(UTC)).replace(microsecond=0)
     t0 = time.monotonic()
     state = load_state(source)
+    had_cache = bool(state.get("offices"))
     results: list[dict] = []
     extra: dict = {}
     gap = GAP_S.get(source, 0.0)
+    budget = RUN_BUDGET_S.get(source)
     try:
         if source == "office_queues":
             specs = _office_plan(now, state, results, extra, gap)
         else:
             specs = SIMPLE[source]
         for i, spec in enumerate(specs):
+            if budget and time.monotonic() - t0 > budget:
+                results.append({"part": spec.name or source, "status": "failed",
+                                "error": f"budget: 整輪超過 {budget} 秒，未抓取"})
+                extra["budget_exhausted"] = True
+                continue
             if gap and (i or results):
                 time.sleep(gap)
             results.append(process_part(source, spec, now, state)[0])
     finally:
         save_state(source, state)
-    failed = [r for r in results if r["status"] == "failed"]
+    status, failed, hard = _verdict(source, results, had_cache)
     rec = {"run_at_utc": _utc_iso(now), "source": source,
-           "status": "failed" if failed else "ok", "elapsed_s": round(time.monotonic() - t0, 2),
+           "status": status, "elapsed_s": round(time.monotonic() - t0, 2),
            "parts": results, **extra}
     try:
         append_heartbeat(source, now, rec)
     except OSError as e:
         logging.error(f"{source}: heartbeat 寫入失敗：{e}")
-        failed = failed or [{"part": "heartbeat"}]
+        hard = hard or [{"part": "heartbeat"}]
     counts = {}
     for r in results:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
     summary = " ".join(f"{k}={v}" for k, v in sorted(counts.items()))
     total = sum(r.get("bytes", 0) for r in results)
-    if failed:
+    if hard:
         logging.error(f"{source}: FAILED: {summary} bytes={total} " + "; ".join(
-            f"{r['part']}: {r.get('error', 'heartbeat')}" for r in failed))
+            f"{r['part']}: {r.get('error', 'heartbeat')}" for r in hard))
         return 1
-    logging.info(f"{source}: ok {summary} bytes={total}" + (f" skipped_policy={extra['skipped_policy']}" if extra.get("skipped_policy") else ""))
+    # partial 仍印 ok 行（health_report 的成功／輪次判讀不用改），另印一行 WARNING 列出壞掉的小站
+    logging.info(f"{source}: ok {summary} bytes={total} elapsed={rec['elapsed_s']}s"
+                 + (f" skipped_policy={extra['skipped_policy']}" if extra.get("skipped_policy") else ""))
+    if failed:
+        logging.warning(f"{source}: partial: " + "; ".join(f"{r['part']}: {r.get('error')}" for r in failed))
     return 0
 
 
@@ -479,23 +527,24 @@ def _office_plan(now, state, results, extra, gap) -> list[PartSpec]:
     """索引一個台北日抓一次（成功後快取各所網址）；失敗時沿用快取、並把索引 failed 記入本輪。"""
     today = now.astimezone(TPE).strftime("%Y-%m-%d")
     idx_spec = PartSpec("index", INDEX_URL, "csv", validate_office_index, frozenset({"data.ntpc.gov.tw"}),
-                        attempts=2, timeout=40)
+                        attempts=2, timeout=15)
     if state.get("index_day") != today:
         ent, body = process_part("office_queues", idx_spec, now, state)
         results.append(ent)
         if body is not None:
-            specs, skipped = office_specs_from_index(body)
+            specs, skipped, shared = office_specs_from_index(body)
             state["index_day"] = today
             state["offices"] = [{"name": s.name, "url": s.url} for s in specs]
             state["skipped_policy"] = skipped
-    cached = [PartSpec(o["name"], o["url"], "json", validate_office, OFFICE_HOSTS, attempts=2, timeout=30)
-              for o in state.get("offices", [])]
+            state["shared_urls"] = shared
+    cached = [_office_spec(o["name"], o["url"]) for o in state.get("offices", [])]
     # 每輪都在心跳記略過數；清單本身只在抓到索引那一輪附上（避免每 5 分重複 25 行）
     extra["skipped_policy"] = len(state.get("skipped_policy", []))
     if any(r["part"] == "index" and r["status"] != "failed" for r in results):
         extra["skipped_policy_detail"] = state.get("skipped_policy", [])
-    boca = PartSpec("boca", BOCA_URL, "xml", validate_boca, frozenset({"www.boca.gov.tw"}), attempts=2, timeout=40)
-    return cached + [boca]
+        extra["shared_urls"] = state.get("shared_urls", [])     # 哪幾所共用同一網址（只會抓一次）
+    boca = PartSpec("boca", BOCA_URL, "xml", validate_boca, frozenset({"www.boca.gov.tw"}), attempts=2, timeout=15)
+    return [boca] + cached      # 領事局先抓（它失敗會讓整輪告警），預算用盡時被砍的是排在後面的小站
 
 
 def main(argv: list[str]) -> int:
