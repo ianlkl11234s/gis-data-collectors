@@ -5,7 +5,7 @@
 
 ## 0. 一句話
 
-collector 每 10 分把「這 10 分新到的資料」整理成一個不可變的小分片（slot shard），每整點再併成一份小時片；隔天 02:40 在子行程用同一批純函式重建前一天的每日檔（格式與前端現有 `public/sound-atlas/grid/` 相同）。**每日檔是正本**；即時合併結果對每一格只會「等於每日值」或「無法判斷」，不會出現與每日檔不同的已知值。
+collector 每 10 分把「這 10 分新到的資料」整理成一個不可變的小分片（slot shard），每整點再併成一份小時片；隔天 04:10（2026-12-18 前是 02:40）在子行程用同一批純函式重建前一天的每日檔（格式與前端現有 `public/sound-atlas/grid/` 相同）。**每日檔是正本**；即時合併結果對每一格只會「等於每日值」或「無法判斷」，不會出現與每日檔不同的已知值。
 
 ## 1. 原則
 
@@ -21,7 +21,7 @@ collector 每 10 分把「這 10 分新到的資料」整理成一個不可變�
 collector 原始檔（本機 /data/<collector>/YYYY/MM/DD/<collector>_HHMM.json；2 天後只剩 S3 archives）
   │                     雷達 PNG（R2 公開網域 imagery/cwa/O-A0058-005/…）   live.flight_positions（唯讀）
   ▼                                  ▼                                        ▼
-┌───────────── 即時（主程序，每 10 分 :x9）─────────────┐   ┌──── 每日（子行程，每天 02:40）────┐
+┌───────────── 即時（主程序，每 10 分 :x9）─────────────┐   ┌──── 每日（子行程，每天 04:10）────┐
 │ LiveDay 狀態（pickle，本機 state/）                     │   │ daily.build_all(D)                 │
 │ run_slot → slot-<kkk>.json（新到的資料）                │   │  原始檔：本機，沒有就 S3 archive   │
 │ 每整點 → hour-<HH>.json（該小時 6 片串接）              │   │  航跡：S3 trails/flights/<D±1>     │
@@ -154,7 +154,7 @@ VD 的唯一實質差異：前端舊檔來自 DB 匯出 CSV 的外框，39 支 V
 1. 上傳 `static/natural-static-v1-<sha8>.json`（或在主機 `<LOCAL_DATA_DIR>/sound_atlas/static/` 放檔，sha 不符會拒用）。
 2. 開 `SOUND_ATLAS_DAILY_ENABLED=true`（dry-run）跑一晚，核對 `out/sound-atlas/v1/daily/<D>/manifest.json` 與前端檔。
 3. 開 `SOUND_ATLAS_LIVE_ENABLED=true`（dry-run）跑一天，看停更告警、主程序 RSS、每次耗時（log 的 timings）。
-4. 開 `SOUND_ATLAS_UPLOAD_ENABLED=true`，先只開每日；穩定後再開即時。
+4. 開 `SOUND_ATLAS_UPLOAD_ENABLED=true`，先只開每日；穩定後再開即時。**2026-12-18 已開**（站主同意；即時、每日同一個開關，兩者一起開）。同日發現 river_water_level 11-30 搬到 HiCloud VM 後，主機沒有本機河川檔：每日段要等 VM 03:37 的 S3 歸檔，所以改 04:10；即時段的河川族一直是 `no_new_data`（見 mini BACKLOG SND-4）。
 5. 開 `SOUND_ATLAS_AVIATION_LIVE_ENABLED=true`（即時讀 DB 飛機位置；預設關）。
 6. 前端換讀取前綴、經 manifest 取實際檔名（另一個 PR）。
 
