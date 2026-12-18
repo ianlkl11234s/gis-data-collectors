@@ -1,6 +1,6 @@
 # external/tw_live_archive_vm — 5 組即時資料「只存原始檔」收集器（HiCloud VM）
 
-> 2026-12-18 程式與離線測試完成，**尚未部署**。一支小 runner（`live_archive.py <來源>`，只用標準函式庫），不寫 Supabase、不寫 R2，
+> **2026-12-18 15:11 已部署 HiCloud VM**（#297，`/opt/tw-live-archive/`，版本見 REVISION）。部署當天實測：五個來源從 VM 都抓得到（水利署沒擋），峰值 RSS 25–38 MB；cron 備份 `/root/crontab.bak.20261218`。一支小 runner（`live_archive.py <來源>`，只用標準函式庫），不寫 Supabase、不寫 R2，
 > 只做「本機落原始檔 → 每日打包上 S3」；S3 `<來源>/archives/` 是唯一歷史正本（這些來源都不留歷史）。
 > 沿用 `external/tw_live_snapshots_vm/` 與 `external/_vm_template/` 的做法（日期目錄、每日歸檔、不覆寫、大小核對才刪）。
 
