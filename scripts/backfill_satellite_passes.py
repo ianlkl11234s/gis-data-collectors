@@ -5,7 +5,8 @@
 來源：live.satellite_tle_history（每顆衛星每個 epoch 的 TLE）
 做法：對每個 (date, sat) 找最近 epoch 的 TLE → 用 SGP4 採樣 30s →
       偵測進出台灣 bbox (lng 117.5-122.5, lat 21.5-26.5) →
-      連續區間記為一筆 pass，track 為 LineString。
+      連續區間記為一筆 pass，track 為 LineString（前後各多帶一個 bbox 外的相鄰取樣點，
+      讓線段跨過邊界；起訖與時長仍只看 bbox 內的點。COL-ISR-BBOX-1）。
 之後一次 UPDATE counties[] 用 spatial.county_boundaries 對 track 做 ST_Intersects。
 最後 call live.rebuild_satellite_passes_daily() 重算彙總。
 
@@ -80,9 +81,15 @@ def in_bbox(lat: float, lng: float) -> bool:
 def detect_passes_for_day(
     sat: Satrec, day_start_utc: datetime, sat_meta: dict
 ) -> list[dict]:
-    """掃一整天，回傳 pass list。每筆含 start/end UTC、duration、min_alt、points(LineString WKT)"""
+    """掃一整天，回傳 pass list。每筆含 start/end UTC、duration、min_alt、points(LineString WKT)
+
+    30 秒約走 200 km；軌跡只留 bbox 內的點時，靠邊界（北界 26.5N 旁的東引、亮島）的
+    限制水域常被截掉。所以 track 前後各帶一個 bbox 外的相鄰取樣點（edge），起訖、時長、
+    最低高度仍只看 bbox 內的點。
+    """
     passes = []
     current = []
+    before = None  # 進入 bbox 前最後一個 bbox 外取樣點
     t = day_start_utc
     day_end = day_start_utc + timedelta(days=1)
 
@@ -91,34 +98,39 @@ def detect_passes_for_day(
         if r is None:
             # 進度中斷視為退出 bbox
             if current:
-                passes.append(_finalize_pass(current, sat_meta))
+                passes.append(_finalize_pass(current, sat_meta, before, None))
                 current = []
+            before = None
         else:
             lat, lng, alt = r
+            pt = (t, lat, lng, alt)
             if in_bbox(lat, lng):
-                current.append((t, lat, lng, alt))
+                current.append(pt)
             else:
                 if current:
-                    passes.append(_finalize_pass(current, sat_meta))
+                    passes.append(_finalize_pass(current, sat_meta, before, pt))
                     current = []
+                before = pt
         t += timedelta(seconds=SAMPLE_SEC)
 
     if current:
-        passes.append(_finalize_pass(current, sat_meta))
+        passes.append(_finalize_pass(current, sat_meta, before, None))
     return passes
 
 
-def _finalize_pass(points: list[tuple], meta: dict) -> dict:
+def _finalize_pass(points: list[tuple], meta: dict,
+                   edge_before: tuple | None = None, edge_after: tuple | None = None) -> dict:
     start = points[0][0]
     end = points[-1][0]
     pass_date_tw = (start + TPE_OFFSET).date()
     pass_hour_tw = (start + TPE_OFFSET).hour
     min_alt = min(p[3] for p in points)
+    track = ([edge_before] if edge_before else []) + list(points) + ([edge_after] if edge_after else [])
     # LineString 至少 2 點；單點 pass 補一個微步
-    if len(points) == 1:
-        points.append(points[0])
+    if len(track) == 1:
+        track.append(track[0])
     # WKT；經度先緯度後
-    wkt = 'LINESTRING(' + ','.join(f'{p[2]:.5f} {p[1]:.5f}' for p in points) + ')'
+    wkt = 'LINESTRING(' + ','.join(f'{p[2]:.5f} {p[1]:.5f}' for p in track) + ')'
     return {
         'norad_id':       meta['norad_id'],
         'name':           meta['name'],
@@ -205,7 +217,8 @@ def insert_passes(conn, passes: list[dict]) -> int:
                 '%(pass_start_utc)s,%(pass_end_utc)s,%(pass_date_tw)s,%(pass_hour_tw)s,'
                 '%(duration_sec)s,%(min_alt_km)s,ST_GeomFromText(%(track_wkt)s, 4326))')
     sql = (f"INSERT INTO live.satellite_passes ({','.join(cols)}) VALUES %s "
-           f"ON CONFLICT (norad_id, pass_start_utc) DO NOTHING")
+           # 每天重算昨天＋前天：同一筆過境換成新軌跡（COL-ISR-BBOX-1 部署前的舊軌跡沒有邊界外的點）
+           f"ON CONFLICT (norad_id, pass_start_utc) DO UPDATE SET track = EXCLUDED.track")
     with conn.cursor() as cur:
         execute_values(cur, sql, passes, template=template, page_size=1000)
         n = cur.rowcount
