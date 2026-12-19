@@ -221,3 +221,96 @@ def test_collect_runs_in_child_process_not_in_main(monkeypatch):
     assert getattr(m, target.split(":")[1]) is m.run_once
     assert timeout < c.COLLECT_TIMEOUT
     assert out["bytes_down"] == 4 and out["_upstream_max_at"] == one["init"]
+
+
+# ---- 暫時性錯誤重試（Codex #296）
+import requests as _rq
+
+
+class _FlakyResp:
+    def __init__(self, chunks, fail_after=None, status=200, headers=None):
+        self.chunks, self.fail_after, self.status = chunks, fail_after, status
+        self.headers = headers or {}
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def raise_for_status(self):
+        if self.status >= 400:
+            e = _rq.HTTPError(f"{self.status}")
+            e.response = self
+            raise e
+
+    @property
+    def status_code(self):
+        return self.status
+
+    def iter_content(self, n):
+        for i, c in enumerate(self.chunks):
+            if self.fail_after is not None and i == self.fail_after:
+                raise _rq.exceptions.ChunkedEncodingError("reset")
+            yield c
+
+    def json(self):
+        return {"cwaopendata": {"dataset": {"datasetInfo": {"InitialTime": "202612180000"}}}}
+
+
+class _Seq:
+    def __init__(self, items):
+        self.items, self.headers, self.calls = list(items), {}, 0
+
+    def get(self, url, **kw):
+        self.calls += 1
+        it = self.items.pop(0)
+        if isinstance(it, Exception):
+            raise it
+        return it
+
+
+def _proc(http, monkeypatch):
+    monkeypatch.setattr(m.time, "sleep", lambda s: None)
+    return m.CwaModelGridsProcessor(_Sink(set()), http, log=lambda *_: None)
+
+
+def test_json_retries_transient_then_succeeds(monkeypatch):
+    http = _Seq([_rq.ConnectionError("reset"), _FlakyResp([], status=503), _FlakyResp([])])
+    assert _proc(http, monkeypatch)._json("M-A0064-000")["InitialTime"] == "202612180000"
+    assert http.calls == 3
+
+
+def test_json_does_not_retry_404(monkeypatch):
+    http = _Seq([_FlakyResp([], status=404)])
+    with pytest.raises(_rq.HTTPError):
+        _proc(http, monkeypatch)._json("M-A0064-000")
+    assert http.calls == 1
+
+
+def test_json_gives_up_after_bounded_attempts(monkeypatch):
+    http = _Seq([_rq.Timeout("t")] * 5)
+    with pytest.raises(_rq.Timeout):
+        _proc(http, monkeypatch)._json("M-A0064-000")
+    assert http.calls == 3
+
+
+def test_download_midstream_failure_restarts_and_never_leaves_partial(tmp_path, monkeypatch):
+    http = _Seq([_FlakyResp([b"aa", b"bb"], fail_after=1), _FlakyResp([b"AA", b"BB"])])
+    dest = tmp_path / "x.grb2"
+    n = _proc(http, monkeypatch)._download("https://h/x.grb2", dest)
+    assert n == 4 and dest.read_bytes() == b"AABB" and not list(tmp_path.glob("*.part"))
+
+
+def test_download_final_failure_leaves_no_dest_or_part(tmp_path, monkeypatch):
+    http = _Seq([_FlakyResp([b"aa", b"bb"], fail_after=1)] * 3)
+    dest = tmp_path / "x.grb2"
+    with pytest.raises(_rq.exceptions.ChunkedEncodingError):
+        _proc(http, monkeypatch)._download("https://h/x.grb2", dest)
+    assert not dest.exists() and not list(tmp_path.glob("*.part"))
+
+
+def test_download_short_body_detected_by_content_length(tmp_path, monkeypatch):
+    http = _Seq([_FlakyResp([b"aa"], headers={"Content-Length": "4"}), _FlakyResp([b"AABB"], headers={"Content-Length": "4"})])
+    dest = tmp_path / "x.nc"
+    assert _proc(http, monkeypatch)._download("https://h/x.nc", dest) == 4 and dest.read_bytes() == b"AABB"
