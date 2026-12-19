@@ -11,6 +11,7 @@ class _Cur:
     def __init__(self, first_minutes):
         self.first = first_minutes
         self.calls = []
+        self.rowcount = 0
         self._row = None
 
     def __enter__(self):
@@ -75,3 +76,20 @@ def test_refresh_isr_days_calls_three_tiers_per_day():
 def test_identifier_must_be_plain():
     with pytest.raises(ValueError):
         dc.first_record_minutes(_Conn({}), "live.x; DROP TABLE y", "ts", date(2026, 1, 1))
+
+
+def test_counties_range_includes_taipei_next_day():
+    """UTC 終點日 16:00 後的過境 pass_date_tw 是隔天，counties 重算區間要含到 end+1。"""
+    from datetime import datetime, timezone
+    conn = _Conn({})
+    bsp.update_counties_for_range(conn, datetime(2026, 11, 18, tzinfo=timezone.utc),
+                                  datetime(2026, 11, 20, tzinfo=timezone.utc))
+    assert conn.cur.calls[0][1] == (date(2026, 11, 18), date(2026, 11, 21))
+
+
+def test_partial_group_backfill_keeps_pre_insert_coverage():
+    """--groups 插入後 YAOGAN 把第一筆補回 00:10，不代表其他群也回來 → 沿用插入前結果。"""
+    conn = _Conn({"2026-11-18": 10.0})  # 插入後量到的值：看似完整
+    pre = {date(2026, 11, 18): 388.0}
+    days = bsp.recompute_days(conn, date(2026, 11, 18), date(2026, 11, 18), pre_insert_bad=pre)
+    assert days == []
