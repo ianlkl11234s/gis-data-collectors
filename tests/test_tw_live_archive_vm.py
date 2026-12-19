@@ -505,3 +505,19 @@ def test_collect_then_archive_roundtrip(LA, AR, monkeypatch):
     assert "heartbeat.jsonl" in names and len(names) == 2                    # 1 份資料（第二次 unchanged）＋心跳
     hb = [json.loads(x) for x in t.extractfile("heartbeat.jsonl").read().decode().splitlines()]
     assert [h["parts"][0]["status"] for h in hb] == ["saved", "unchanged"]
+
+
+def test_wrapper_timeout_covers_worst_case_of_every_simple_source(LA):
+    """wrapper 的 timeout 必須大於該來源最壞耗時（逾時×次數＋退避 3、8 秒），否則第一個 endpoint 逾時就會殺掉整輪。"""
+    import re
+    sh = (EXT / "run_live_archive.sh").read_text()
+    default = int(re.search(r"\*\) TIMEOUT_SEC=\$\{[^:]+:-(\d+)\}", sh).group(1))
+    per_src = {m.group(1): int(m.group(2))
+               for m in re.finditer(r"^\s*(\w+)\) TIMEOUT_SEC=\$\{[^:]+:-(\d+)\}", sh, re.M)}
+    for src, specs in LA.SIMPLE.items():
+        limit = per_src.get(src, default)
+        worst = sum(s.attempts * s.timeout + sum((3, 8)[:s.attempts - 1]) for s in specs)
+        budget = LA.RUN_BUDGET_S.get(src)
+        # 最壞 = 全部 part 都跑滿；有整輪預算時再取「預算＋一個 part」（預算只在 part 之間檢查）的較小者
+        need = min(worst, budget + max(s.attempts * s.timeout + sum((3, 8)[:s.attempts - 1]) for s in specs)) if budget else worst
+        assert limit > need, f"{src}: wrapper {limit}s <= 最壞 {need}s"

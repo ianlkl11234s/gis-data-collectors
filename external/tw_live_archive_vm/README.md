@@ -38,6 +38,7 @@
 
 ## 資源（VM 1 核 920 MB，忙時可用不到 300 MB）
 
+- 水利署 3 份各最壞 281 秒（3 次×90 秒逾時＋退避 3、8 秒），wrapper timeout 設 900 秒、整輪預算 840 秒（cron 每 6 小時，不會重疊）；第 1 份逾時不會讓後 2 份沒被嘗試、state／heartbeat 也照寫。其餘來源最壞耗時皆小於各自的 wrapper timeout（tpe_flights 123／280、yushan 191／280、tymc 30／45），`tests/test_tw_live_archive_vm.py` 會擋。
 - 一次一個來源、跑完就結束；每個來源**各自一把 flock**（`office_queues` 的間隔請求不會擋住每分鐘的 `tymc_trains`）；`nice 10`＋`ionice -c3`＋`timeout`＋`systemd-run MemoryMax=100M`（`run_live_archive.sh`，可用 `TW_LIVE_ARCHIVE_*` 環境變數覆寫）。
 - 本機實測（macOS、`/usr/bin/time -l`，含 Python 直譯器本身；Linux 上通常更低）：最大常駐 35 MB（航班／桃捷／玉山）、50 MB（wra，含 2.1 MB 回應）、38 MB（等候人數）；耗時 0.2–5.8 秒。VM 上要再量一次（見部署步驟 4）。
 - 排程避開既有整點：`crontab.example` 開頭註解列出現況；水利署排 05:47／11:47／17:47／23:47，避開 06:11–08:40 的 freeway tdcs 大下載與 07:00 健康報告；歸檔 03:43。

@@ -71,7 +71,7 @@ OFFICE_HOSTS = frozenset({
 })
 OFFICE_GAP_S = 0.3                  # 同一輪各請求之間的間隔
 OFFICE_TIMEOUT_S = 8                # 單一戶政所請求逾時（不重試，下一輪 5 分鐘後再來）
-RUN_BUDGET_S = {"office_queues": 180}   # 整輪時間預算；wrapper 的 timeout 是 240 秒，SIGTERM 不會跑 finally
+RUN_BUDGET_S = {"office_queues": 180, "wra_catchment_rain": 840}   # 整輪時間預算；wrapper 的 timeout 是 240／900 秒，SIGTERM 不會跑 finally
 OFFICE_FAIL_RATIO = 0.2             # 各所失敗比例超過這個才算整組告警（exit 1）
 INDEX_URL = "https://data.ntpc.gov.tw/api/datasets/3121c2fa-feac-487b-8495-731830a43b0f/csv/file"
 BOCA_URL = "https://www.boca.gov.tw/sp-wain-board-rss-1.xml"
