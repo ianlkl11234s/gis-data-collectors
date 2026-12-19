@@ -402,6 +402,19 @@ DEFAULT_TARGETS: list[dict] = [
         "expected_interval_min": 10080,
         "max_success_age_min": 11520,
     },
+    # 待查通知（weekly 模式第二步，備份之後）：Slack token 失效、bot 進不了頻道時寫「weekly: FAILED」，
+    # 備份照樣 ok，所以要獨立看，不然通知壞掉不會出現在健康報告。上一輪還在跑而跳過也算黃燈。
+    {
+        "name": "activity_sports_weekly_notify",
+        "log_path": "/var/log/activity-sports/weekly.log",
+        "data_dir": "/var/lib/activity-sports/data",
+        "run_pattern": r"\[(?:INFO|ERROR)\] weekly: (?:ok|FAILED)|\[WARNING\] weekly：上一輪還在跑",
+        "success_pattern": r"\[INFO\] weekly: ok",
+        "warn_pattern": r"\[ERROR\] weekly: FAILED|\[WARNING\] weekly：上一輪還在跑",
+        "window_h": 192,
+        "expected_interval_min": 10080,
+        "max_success_age_min": 11520,
+    },
 ]
 
 
