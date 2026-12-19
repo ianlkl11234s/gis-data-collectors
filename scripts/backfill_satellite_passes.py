@@ -234,7 +234,11 @@ def insert_passes(conn, passes: list[dict]) -> int:
 
 
 def update_counties_for_range(conn, start: datetime, end: datetime) -> int:
-    """對指定區間還沒填 counties 的 pass 做空間 join"""
+    """對指定 UTC 日區間內的 pass 重算 counties（空間 join）。
+
+    pass_date_tw 是台北日：UTC 日的 16:00 起已是隔天，所以區間終點要 +1 天，
+    否則最後一個 UTC 日的後 8 小時過境（重跑時被換成新軌跡）會保留舊 counties。
+    """
     sql = """
     UPDATE live.satellite_passes p
        SET counties = COALESCE(array_remove(c.arr, NULL), '{}')
@@ -249,7 +253,7 @@ def update_counties_for_range(conn, start: datetime, end: datetime) -> int:
      WHERE p.pass_id = c.pass_id;
     """
     with conn.cursor() as cur:
-        cur.execute(sql, (start.date(), end.date()))
+        cur.execute(sql, (start.date(), end.date() + timedelta(days=1)))
         n = cur.rowcount
     conn.commit()
     return n
@@ -268,12 +272,18 @@ def rebuild_daily(conn, start, end) -> int:
 ISR_TIER_MODES = ('confirmed_only', 'confirmed_plus_dual_use', 'all_non_excluded')
 
 
-def recompute_days(conn, start, end, include_incomplete: bool = False) -> list:
-    """要重算日彙總的台北日：預設去掉保留期已清掉前幾小時的日子（log 列出）。"""
+def recompute_days(conn, start, end, include_incomplete: bool = False,
+                   pre_insert_bad: dict | None = None) -> list:
+    """要重算日彙總的台北日：預設去掉保留期已清掉前幾小時的日子（log 列出）。
+
+    pre_insert_bad：插入前量到的不完整日。只補部分群（--groups）時，插入可能只救回
+    一群的早班過境，插入後的檢查會誤判為完整；此時沿用插入前的結果。
+    """
     days = date_range(start, end)
     if include_incomplete:
         return days
-    bad = incomplete_days(conn, 'live.satellite_passes', 'pass_start_utc', days)
+    bad = dict(pre_insert_bad) if pre_insert_bad is not None else \
+        incomplete_days(conn, 'live.satellite_passes', 'pass_start_utc', days)
     if bad:
         logger.warning(describe(bad) + "（要硬算加 --include-incomplete）")
     return [d for d in days if d not in bad]
@@ -322,6 +332,12 @@ def main():
 
     logger.info(f"範圍 {start.date()} → {end.date()}  groups={groups or 'ALL_CN'}")
 
+    # 只補部分群時，插入後的「第一筆時間」不能證明其他群的資料也回來了 → 先量插入前的覆蓋
+    pre_insert_bad = None
+    if groups and not args.include_incomplete:
+        pre_insert_bad = incomplete_days(conn, 'live.satellite_passes', 'pass_start_utc',
+                                         date_range(start.date(), end.date()))
+
     total_passes = 0
     day = start
     while day <= end:
@@ -353,7 +369,8 @@ def main():
     n_c = update_counties_for_range(conn, start, end)
     logger.info(f"  counties 更新 {n_c} 列")
 
-    days = recompute_days(conn, start.date(), end.date(), args.include_incomplete)
+    days = recompute_days(conn, start.date(), end.date(), args.include_incomplete,
+                          pre_insert_bad=pre_insert_bad)
     if not args.skip_daily:
         logger.info("重建 satellite_passes_daily...")
         n_d = sum(rebuild_daily(conn, d, d) for d in days)
