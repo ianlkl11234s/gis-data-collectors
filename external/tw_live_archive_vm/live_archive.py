@@ -327,7 +327,7 @@ SIMPLE = {
                              validate_flights, frozenset({"odp.taoyuan-airport.com"}), attempts=2, timeout=60)],
     "tymc_trains": [PartSpec("", "https://opendata.tycg.gov.tw/api/dataset/b03a2548-dfe2-489d-93c5-5f299d1985fa/"
                                "resource/d089e271-cb18-4be9-8bd8-d85f7e4767a2/download", "json",
-                             validate_trains, frozenset({"opendata.tycg.gov.tw"}), attempts=1, timeout=30)],
+                             validate_trains, frozenset({"opendata.tycg.gov.tw"}), attempts=2, timeout=17)],
     "wra_catchment_rain": [PartSpec(pid, f"{WRA_BASE}{uuid}?format=JSON", "json", validate_wra, WRA_HOSTS,
                                     attempts=3, timeout=90) for pid, uuid in WRA_PARTS],
     "yushan_trails": [PartSpec("", "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/"
