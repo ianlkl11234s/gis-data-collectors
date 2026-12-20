@@ -505,3 +505,35 @@ def test_collect_then_archive_roundtrip(LA, AR, monkeypatch):
     assert "heartbeat.jsonl" in names and len(names) == 2                    # 1 份資料（第二次 unchanged）＋心跳
     hb = [json.loads(x) for x in t.extractfile("heartbeat.jsonl").read().decode().splitlines()]
     assert [h["parts"][0]["status"] for h in hb] == ["saved", "unchanged"]
+
+
+@pytest.mark.parametrize("first", ["closed", "timeout", "html", "both_timeout"])
+def test_tymc_transient_retry_stays_in_one_round(LA, monkeypatch, first):
+    import io
+    from http.client import RemoteDisconnected
+    from types import SimpleNamespace
+
+    calls = []
+    waits = []
+
+    def fake_open(req, timeout):
+        calls.append(timeout)
+        if len(calls) == 1 and first == "closed":
+            raise RemoteDisconnected("connection closed")
+        if first == "both_timeout" or (first == "timeout" and len(calls) == 1):
+            raise TimeoutError("timeout")
+        raw = io.BytesIO((FIX / ("block_page.html" if first == "html" else "tymc.json")).read_bytes())
+        raw.status, raw.headers = 200, {}
+        return raw
+
+    monkeypatch.setattr(LA.request, "build_opener", lambda *a: SimpleNamespace(open=fake_open))
+    monkeypatch.setattr(LA.time, "sleep", waits.append)
+    failed = first in ("html", "both_timeout")
+    assert LA.run_source("tymc_trains", NOON) == int(failed)
+    assert len(calls) == (1 if first == "html" else 2)
+    assert waits == ([] if first == "html" else [3])
+    assert sum(calls) + sum(waits) < 45
+    beats = heartbeats(LA, "tymc_trains", NOON)
+    assert len(beats) == 1
+    assert beats[0]["parts"][0]["status"] == ("failed" if failed else "saved")
+    assert len(raw_files(LA, "tymc_trains", NOON)) == int(not failed)
