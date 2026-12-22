@@ -257,3 +257,11 @@ def test_wrapper_publishes_only_after_collect_ok():
     text = (APP / "run_activity_sports.sh").read_text(encoding="utf-8")
     block = text.split("  gatherings)\n    avail", 1)[1].split(";;", 1)[0]
     assert block.index("run_step collect") < block.index("&& run_step gatherings")
+
+
+def test_gatherings_success_counts_as_one_run(health):
+    import re
+    t = next(x for x in health.DEFAULT_TARGETS if x["name"] == "public_gatherings")
+    ok = ["2026-12-23 05:35:00 [INFO] collect: ok（40 秒）", "2026-12-23 05:35:03 [INFO] gatherings: ok（3 秒）"]
+    assert sum(bool(re.search(t["run_pattern"], ln)) for ln in ok) == 1
+    assert re.search(t["run_pattern"], "2026-12-23 05:35:00 [ERROR] collect: FAILED rc=1（40 秒）")

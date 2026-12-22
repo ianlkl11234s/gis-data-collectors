@@ -417,7 +417,7 @@ DEFAULT_TARGETS: list[dict] = [
         "name": "public_gatherings",
         "log_path": "/var/log/activity-sports/gatherings.log",
         "data_dir": "/var/lib/activity-sports/output/activity/public_gatherings",
-        "run_pattern": r"\[(?:INFO|ERROR)\] (?:gatherings|collect): (?:ok|FAILED)|\[WARNING\] (?:記憶體不足|gatherings：上一輪還在跑)",
+        "run_pattern": r"\[(?:INFO|ERROR)\] (?:gatherings: (?:ok|FAILED)|collect: FAILED)|\[WARNING\] (?:記憶體不足|gatherings：上一輪還在跑)",
         "success_pattern": r"\[INFO\] gatherings: ok",
         "warn_pattern": r"\[ERROR\] (?:gatherings|collect): FAILED|\[WARNING\] (?:記憶體不足|gatherings：上一輪還在跑)",
         "window_h": 48,
