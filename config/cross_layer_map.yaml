@@ -1570,6 +1570,17 @@ cwa_marine_alerts:
   critical: false
   notes: O-B0069＋O-B0070 公開 S3 免金鑰；每小時 :56；座標依 O-B0076 名稱對照；前端以 station_uid 疊在既有 marineObservationCwa
 
+monitor_signals:
+  label: 監看模式公開訊號（通阻、血液、計畫停電、海纜、詐騙）
+  enabled: false  # 2026-12-22 寫好未部署；部署後改 true
+  deployment: pulse_host  # 血液中心擋部分網段，pulse-host 實測 200
+  expected_interval_min: 10
+  supabase_tables: []  # 不寫 DB：R2 live/tw/monitor_signals/latest.json
+  s3_prefixes:
+    - {prefix: monitor_signals/archives/, expected_daily: true}
+  critical: false
+  notes: 五段各自成敗，讀不到保留上次內容與時間；outage、fraud 隨檔留 60 天歷史，S3 是永久正本
+
 motcmpb_nav_notices:
   label: 航港局航船布告
   enabled: true  # 2026-11-22 部署 HiCloud VM（external/tw_live_snapshots_vm/，cron 每小時 :27）
