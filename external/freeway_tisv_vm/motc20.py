@@ -68,6 +68,8 @@ def fetch_day(client, c: dict, day: str, now: datetime) -> str:
             if folder not in man["unavailable"]:
                 man["unavailable"].append(folder)
             continue
+        if folder in man["unavailable"]:   # 先前 404、這次目錄頁回來了：清掉過期標記（否則 cms_replay 會誤判無 CMS）
+            man["unavailable"].remove(folder)
         names = T.parse_index(body.decode("utf-8", "replace")).keys()
         plan[folder] = pick_samples(names, live, intervals[folder]) + static_files(names, folder)
         man.setdefault("interval_min", {})[folder] = intervals[folder]

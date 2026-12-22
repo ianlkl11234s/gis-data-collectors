@@ -809,7 +809,7 @@ class TestContentRejectionSplit:
 
     @staticmethod
     def _llm(blocked, calls, exc_factory=_inspection_error):
-        def call(batch, _gaz):
+        def call(batch, _gaz, model=None):
             calls.append([it['url'] for it in batch])
             if any(it['url'].endswith(blocked) for it in batch):
                 raise exc_factory()
@@ -941,6 +941,14 @@ class TestContentRejectionFallback:
             assert 'error' not in c.run()
             seen.append(_pending_lines(tmp_path)[0]['_solo_failures'])
         assert seen == expected
+
+    def test_all_rejected_and_fallback_outage_is_a_failed_round(self, pending_env, tmp_path):
+        """全部單則被擋、備援又逾時：沒標到任何一則，整輪要算失敗（不重置 consecutive_errors），項目仍留著（Codex 4914158015）。"""
+        c = pending_env([_feed(6)[5]])
+        c._llm_extract_batch = self._llm([], fallback_exc=requests.ReadTimeout('slow'))
+        assert 'error' in c.run()
+        assert c.consecutive_errors == 1
+        assert [p['_solo_failures'] for p in _pending_lines(tmp_path)] == [1]
 
     def test_empty_setting_disables_fallback(self, pending_env, monkeypatch):
         monkeypatch.setattr(config, 'NEWS_EVENTS_OPENROUTER_FALLBACK_MODEL', '')

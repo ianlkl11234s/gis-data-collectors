@@ -192,19 +192,18 @@ class PrecipitationRasterCollector(BaseCollector):
             timeout=config.REQUEST_TIMEOUT if hasattr(config, "REQUEST_TIMEOUT") else 30,
             verify=False,
         )
+        # 上游錯誤一律 raise，交給 collect() 記進 errors：以前印 log 後回 None，
+        # 整輪全失敗也不帶 _collector_error，巡檢只看得到「在跑、無錯誤」（COL-PRECIP-1）
         if not resp.ok:
-            print(f"[precipitation_raster]   ✗ ch={ch}: {resp.status_code} {resp.text[:150]}")
-            return None
+            raise RuntimeError(f"HTTP {resp.status_code} {resp.text[:150]}")
 
         meta = _extract_meta_header(resp.headers)
         if not meta:
-            print(f"[precipitation_raster]   ✗ ch={ch}: 找不到 RasterMepMetaData header")
-            return None
+            raise RuntimeError("找不到 RasterMepMetaData header")
 
         ts = _parse_dt(meta.get("TimeStamp"))
         if not ts:
-            print(f"[precipitation_raster]   ✗ ch={ch}: TimeStamp 解析失敗 ({meta.get('TimeStamp')})")
-            return None
+            raise RuntimeError(f"TimeStamp 解析失敗 ({meta.get('TimeStamp')})")
 
         is_empty = bool(meta.get("IsEmptyRasterMap"))
         png = resp.content

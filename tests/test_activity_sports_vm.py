@@ -199,6 +199,23 @@ def test_backup_weekly_freshness(health, tmp_path):
     assert alerts
 
 
+def test_weekly_notify_failure_warns_even_when_backup_ok(health, tmp_path):
+    text = ("2026-12-14 09:00:05 [INFO] backup: ok（3 秒）\n"
+            "2026-12-14 09:00:09 [ERROR] weekly: FAILED rc=1（4 秒）\n")
+    _, alerts, warns = _check(health, "activity_sports_gazetteer_backup", text, tmp_path)
+    assert not alerts and not warns
+    _, alerts, warns = _check(health, "activity_sports_weekly_notify",
+                              "2026-12-20 06:50:00 [ERROR] weekly: FAILED rc=1（4 秒）\n"
+                              "2026-12-14 09:00:09 [INFO] weekly: ok（4 秒）\n", tmp_path)
+    assert not alerts and warns and "weekly: FAILED" in warns[0]
+    _, alerts, _ = _check(health, "activity_sports_weekly_notify",
+                          "2026-12-14 09:00:09 [ERROR] weekly: FAILED rc=1（4 秒）\n", tmp_path)
+    assert alerts and "activity_sports_weekly_notify" in alerts[0]
+    _, alerts, warns = _check(health, "activity_sports_weekly_notify",
+                              "2026-12-14 09:00:09 [INFO] weekly: ok（4 秒）\n", tmp_path)
+    assert not alerts and not warns
+
+
 def test_routes_lines_do_not_touch_daily_health(health, tmp_path):
     text = ("2026-12-20 05:15:10 [INFO] daily: ok（131 秒）\n"
             "2026-12-20 05:15:20 [ERROR] routes: FAILED rc=1（3 秒）\n"

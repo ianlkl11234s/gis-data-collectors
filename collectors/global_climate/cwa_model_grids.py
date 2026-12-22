@@ -50,6 +50,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -310,20 +311,59 @@ class CwaModelGridsProcessor:
         self.log = log
 
     # ---- HTTP
+    # 氣象署會在下一輪發布時蓋掉同名檔：這輪抓不到就永久遺失，所以暫時性錯誤要有界重試。
+    HTTP_ATTEMPTS = 3
+    HTTP_BACKOFF_S = (3, 8)
+    _RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+
+    def _retryable(self, exc: Exception) -> bool:
+        if isinstance(exc, requests.HTTPError):
+            code = getattr(exc.response, "status_code", None)
+            return code in self._RETRY_STATUS
+        return isinstance(exc, (requests.ConnectionError, requests.Timeout,
+                                requests.exceptions.ChunkedEncodingError,
+                                requests.exceptions.ContentDecodingError))
+
+    def _with_retry(self, what: str, fn):
+        for i in range(1, self.HTTP_ATTEMPTS + 1):
+            try:
+                return fn()
+            except Exception as exc:
+                if i >= self.HTTP_ATTEMPTS or not self._retryable(exc):
+                    raise
+                wait = self.HTTP_BACKOFF_S[min(i, len(self.HTTP_BACKOFF_S)) - 1]
+                self.log(f"[cwa_model_grids] {what} 第 {i} 次失敗（{type(exc).__name__}: {exc}），{wait}s 後重試")
+                time.sleep(wait)
+
     def _json(self, dataid: str) -> dict:
-        r = self.http.get(f"{CWA_S3}/Model/{dataid}.json", timeout=config.REQUEST_TIMEOUT)
-        r.raise_for_status()
-        return r.json()["cwaopendata"]["dataset"]["datasetInfo"]
+        def once():
+            r = self.http.get(f"{CWA_S3}/Model/{dataid}.json", timeout=config.REQUEST_TIMEOUT)
+            r.raise_for_status()
+            return r.json()["cwaopendata"]["dataset"]["datasetInfo"]
+        return self._with_retry(f"{dataid}.json", once)
 
     def _download(self, url: str, dest: Path) -> int:
-        size = 0
-        with self.http.get(url, stream=True, timeout=(config.REQUEST_TIMEOUT, 120)) as r:
-            r.raise_for_status()
-            with open(dest, "wb") as f:
-                for chunk in r.iter_content(1 << 20):
-                    f.write(chunk)
-                    size += len(chunk)
-        return size
+        """串流下載到 dest.part，完整成功才 rename 成 dest；失敗（含中途斷線）會刪掉 .part 並整檔重來。"""
+        part = dest.with_name(dest.name + ".part")
+
+        def once() -> int:
+            size = 0
+            try:
+                with self.http.get(url, stream=True, timeout=(config.REQUEST_TIMEOUT, 120)) as r:
+                    r.raise_for_status()
+                    expected = r.headers.get("Content-Length") if getattr(r, "headers", None) else None
+                    with open(part, "wb") as f:
+                        for chunk in r.iter_content(1 << 20):
+                            f.write(chunk)
+                            size += len(chunk)
+                if expected and expected.isdigit() and int(expected) != size:
+                    raise requests.exceptions.ChunkedEncodingError(f"長度不符：{size} != {expected}")
+                os.replace(part, dest)
+                return size
+            except BaseException:
+                part.unlink(missing_ok=True)
+                raise
+        return self._with_retry(url.rsplit("/", 1)[-1], once)
 
     # ---- WRF
     def run_wrf(self) -> dict:

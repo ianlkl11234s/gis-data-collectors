@@ -858,6 +858,29 @@ def test_motc20_advertised_404_keeps_day_incomplete_and_retryable(tmp_path):
     assert st["done"][day] == "complete" and res["complete"] == 1 and s3.puts == [M.s3_key(day)]
 
 
+def test_motc20_retry_clears_stale_unavailable_marker(tmp_path):
+    """首次 CMS 目錄 404（標 unavailable）＋VD 檔缺，重試時 CMS 目錄回來：unavailable 要清掉，否則 cms_replay 誤判無 CMS（Codex 4911023467）。"""
+    c = make_cfg(tmp_path)
+    day = "20261201"
+    now = datetime(2026, 12, 2, 1, 17, tzinfo=TZ)
+    routes = {f"{T.MOTC20_URL}/VD/{day}/": (FIX / "vd_index.html").read_bytes()}
+    cms_index = (FIX / "cms_index.html").read_bytes()
+    for folder, fx in (("CMS", "cms_index.html"), ("VD", "vd_index.html")):
+        for n in T.parse_index((FIX / fx).read_text(encoding="utf-8")):
+            routes[f"{T.MOTC20_URL}/{folder}/{day}/{n}"] = b"xml:" + n.encode()
+    lost = f"{T.MOTC20_URL}/VD/{day}/" + next(iter(T.parse_index((FIX / "vd_index.html").read_text(encoding="utf-8"))))
+    held = routes.pop(lost)
+    st = {"done": {}, "archived": {}}
+    M.run_days(client(tmp_path, routes), c, [day], st, now)
+    mpath = M.ddir(c, day) / "manifest.json"
+    assert st["done"][day] == "incomplete" and json.loads(mpath.read_text())["unavailable"] == ["CMS"]
+    routes[f"{T.MOTC20_URL}/CMS/{day}/"] = cms_index
+    routes[lost] = held
+    M.run_days(client(tmp_path, routes), c, [day], st, now)
+    man = json.loads(mpath.read_text())
+    assert st["done"][day] == "complete" and man["unavailable"] == [] and man["complete"] is True
+
+
 def test_run_recomputes_summary_when_missing_pair_length_arrives(tmp_path, monkeypatch):
     """上次路網缺該門架對長度（congested_slots_no_length > 0），路網補上後要重算（#261 4766116343）。"""
     monkeypatch.setenv("R2_BUCKET", "bk")
