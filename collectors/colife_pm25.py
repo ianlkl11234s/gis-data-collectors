@@ -4,7 +4,7 @@
 端點: https://sta.colife.org.tw/STA_AirQuality_EPAIoT/v1.0/Datastreams（SensorThings API，免金鑰）
 每輪約 11 頁（$top=1000），每個 Datastream 帶 Thing（縣市、鄉鎮、座標）與最新一筆 Observation。
 
-寫入: live.micro_sensor_current（gis-platform mig 594），source='colife_epa'，主鍵 (source, device_id)，
+寫入: live.micro_sensor_current（gis-platform mig 595），source='colife_epa'，主鍵 (source, device_id)，
 只留每個感測器的最新值；歷史在 S3 colife_pm25/archives/（BaseCollector 本地 JSON → 每日歸檔）。
 
 欄位:
@@ -38,7 +38,7 @@ COLIFE_PARAMS = {
     "$top": "1000",
 }
 SOURCE = "colife_epa"
-KEEP = timedelta(days=7)          # 與 gis-platform mig 594 的清理天數相同
+KEEP = timedelta(days=7)          # 與 gis-platform mig 595 的清理天數相同
 FUTURE = timedelta(minutes=10)    # 感測器時鐘誤差容忍；超過就不寫（否則永遠排在最新）
 
 

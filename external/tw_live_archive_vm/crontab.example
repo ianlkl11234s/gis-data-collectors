@@ -15,6 +15,8 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 3-58/5 8-17 * * 1-5 /opt/tw-live-archive/run_live_archive.sh office_queues 15
 # 玉山路線狀態：每小時 :37
 37 * * * * /opt/tw-live-archive/run_live_archive.sh yushan_trails 0
+# 水利署河川警戒水位：每 6 小時（:52，+20 秒）；網站 Monitor 讀 R2 上的最新檔
+52 */6 * * * /opt/tw-live-archive/run_live_archive.sh wra_river_alert_levels 20
 # 歸檔：03:43（03:00–03:41 已有 ship、waste、isohe、immigration、cdc、moa、taipower、road-excavation、fire119、er-hospital、wra、taichung、freeway）
 43 3 * * * cd /opt/tw-live-archive && /usr/bin/nice -n 10 /usr/bin/python3 ./archive_live_archive.py >> /var/log/tw-live-archive/archive.log 2>&1
 # ─── tw_live_archive cron END ───

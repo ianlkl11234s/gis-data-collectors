@@ -26,7 +26,8 @@ try:
 except ImportError:  # pragma: no cover
     pass
 
-SOURCES = ("tpe_flights", "tymc_trains", "wra_catchment_rain", "office_queues", "yushan_trails")
+SOURCES = ("tpe_flights", "tymc_trains", "wra_catchment_rain", "office_queues", "yushan_trails",
+           "wra_river_alert_levels")
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/var/lib/tw-live-archive/data"))
 BUCKET = os.environ.get("S3_BUCKET")
 REGION = os.environ.get("S3_REGION", "ap-southeast-2")

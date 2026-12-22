@@ -1,4 +1,4 @@
-# external/tw_live_archive_vm — 5 組即時資料「只存原始檔」收集器（HiCloud VM）
+# external/tw_live_archive_vm — 6 組即時資料「只存原始檔」收集器（HiCloud VM）
 
 > **2026-12-18 15:11 已部署 HiCloud VM**（#297，`/opt/tw-live-archive/`，版本見 REVISION）。部署當天實測：五個來源從 VM 都抓得到（水利署沒擋），峰值 RSS 25–38 MB；cron 備份 `/root/crontab.bak.20261218`。一支小 runner（`live_archive.py <來源>`，只用標準函式庫），不寫 Supabase、不寫 R2，
 > 只做「本機落原始檔 → 每日打包上 S3」；S3 `<來源>/archives/` 是唯一歷史正本（這些來源都不留歷史）。
@@ -11,6 +11,15 @@
 | `wra_catchment_rain` | 水利署 178988／178989／178990 三份 JSON（598／7,566／676 列，各 26 個時次） | 05:47、11:47、17:47、23:47 | 174 KB／2.1 MB／189 KB（gz 4.4／49.6／4.7 KB） |
 | `office_queues` | 新北戶政 27 個不重複網址（28 所）＋外交部領事局 RSS＋索引 CSV | 週一到五 08:00–17:55 每 5 分（:03/:08/…，+15 秒） | 單輪約 22 KB（gz 6.6 KB），29 個請求約 12 秒 |
 | `yushan_trails` | 玉山路線狀態 JSON（18 條） | 每小時 :37 | 24 KB（gz 4 KB） |
+| `wra_river_alert_levels` | 水利署河川警戒水位 JSON（200 站） | 每 6 小時 :52 | 47 KB |
+
+### 給網站讀的最新檔（2026-12-22）
+
+`tpe_flights` 與 `wra_river_alert_levels` 每輪抓到好內容就覆寫一份原始檔到 R2：`live/tw/tpe_flights/latest.csv`、`live/tw/wra_river_alert_levels/latest.json`。
+
+- 內容沒變也覆寫，所以物件的 Last-Modified 就是最後一次抓成功的時間；網站（mini 的 `deploy/cloudflare/src/worker.js`）看它判斷是否過期。
+- 抓取失敗時不動 R2。R2 寫入失敗記 `r2: failed`，整輪算失敗（健康報告看得到），本機原始檔與 S3 歸檔不受影響。
+- 環境檔需要 `R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_ENDPOINT_URL`、`R2_BUCKET`；沒設就略過（心跳記 `skipped`）。
 
 ## 本機檔案與心跳
 

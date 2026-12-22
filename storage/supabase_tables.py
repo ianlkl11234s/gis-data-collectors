@@ -757,6 +757,14 @@ TABLE_MAP = {
         'upsert_strategy': 'do_nothing',
         'upstream_time_col': 'observed_at',
     },
+    'taoyuan_water_level': {
+        # 桃園市自建水位站時序 — gis-platform migration 594（上游未更新的站同鍵略過，DO NOTHING）
+        'history': 'live.taoyuan_water_level',
+        'columns': ['observed_at', 'station_id', 'water_level_m', 'collected_at'],
+        'upsert_key': 'observed_at,station_id',
+        'upsert_strategy': 'do_nothing',
+        'upstream_time_col': 'observed_at',
+    },
     'metoffice_warnings': {
         # 英國 Met Office NSWWS 警報版本 — gis-platform migration 562（只寫沒見過的版本，DO NOTHING）
         'history': 'live.metoffice_warning_events',

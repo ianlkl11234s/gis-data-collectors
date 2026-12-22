@@ -31,6 +31,13 @@
 - 守門：整頁結構化內容（公告日＋燈號）算 canonical hash，與 DB 最新一筆 `source_hash` 相同就整批跳過。
 - 已知坑：`drought_alert_current` 自 2026-05-15 後沒有再寫入，到 2026-10-05 約 143 天都沒人發現。原因疊了三層：hash 相同時 collector 提前 return 不寫心跳、DB 告警只看全域最新 `last_success_at`、HTTP 200 的空頁也被算成功。見 [collector-health 調查](../../investigations/2026-10-05-collector-health.md) 與 [operations.md](../operations.md)。
 
+### taoyuan_water_level
+桃園市自建水位站（data.gov.tw 178962，XML、無金鑰），每 10 分鐘；寫 `live.taoyuan_water_level`（gis-platform mig 594，保留 30 天）與 `live.taoyuan_water_stations`（沒變不寫）。
+- 148 站；2026-12-22 以座標比對，76 站在 100 公尺內已有 `iot_wra` 河川站，72 站沒有。低於 90% 重複，兩邊都留。
+- 76 組當時的數值有 63 組差不到 0.1 公尺；有幾站 IoT 是 0 而桃園有值。警戒值只和本來源的水位比。
+- 警戒值 0＝未設定，存 NULL；個別站會停更，觀測時間照上游。
+- pulse-host 可連（2026-12-22 實測 0.4 秒），不需要台灣 VM。
+
 ### water_outage
 台水停水公告 https://web.water.gov.tw/wateroffapi/openData/export/json（無金鑰），每小時一次；寫 `live.water_outage_hourly`（gis-platform mig 593，保留 60 天）。
 - 上游只給目前公告中的案件，結束後查不到；案件原文隨 JSON 歸檔 S3 `water_outage/archives/`。
@@ -81,7 +88,7 @@
 **2026-12-22 停用**（前端已下架，改收 colife_pm25；開關保持 false，類別留著給繼承者）。LASS AirBox 微型感測器（約 500 點）。每 5 分鐘，Zeabur；寫 `live.micro_sensor_readings`；免金鑰。已知坑：上游 2026-09-01 起凍結（仍回 200），上游最新觀測超過 60 分鐘就不寫 DB（COL-MICRO-1）。
 
 ### colife_pm25
-民生公共物聯網環境部 PM2.5 微型感測（`sta.colife.org.tw` SensorThings，約 1.1 萬個感測器、有回報約 9 千，免金鑰）。每 10 分鐘，pulse-host；**只寫最新值** `live.micro_sensor_current`（`source='colife_epa'`，gis-platform mig 594），歷史只在 S3 `colife_pm25/archives/`。預設停用。
+民生公共物聯網環境部 PM2.5 微型感測（`sta.colife.org.tw` SensorThings，約 1.1 萬個感測器、有回報約 9 千，免金鑰）。每 10 分鐘，pulse-host；**只寫最新值** `live.micro_sensor_current`（`source='colife_epa'`，gis-platform mig 595），歷史只在 S3 `colife_pm25/archives/`。預設停用。
 - 一輪 11 頁、約 40 秒；任一頁失敗整輪失敗。DB 寫入失敗不進 buffer（補寫舊批次會蓋掉新值）。
 - 不寫：沒有座標或觀測、時間沒時區、PM2.5 不在 0～500、觀測超過 7 天或落在未來。
 - 臺中市微型感測的裝置代碼就是本來源的 `deviceName`（2026-12-22 實測 1,142 筆中 1,137 筆相同）；本表照收，`get_micro_sensors_latest` 讀取時臺中有新值就以臺中為準。
