@@ -209,8 +209,8 @@ archive_py_covered:
   - live.cwa_uv_daily               # cwa_uv_daily，migration 422，待 Zeabur 啟用
   - live.openaq_measurements       # openaq，migration 561，待 pulse-host 啟用（JSON 歸檔 openaq/archives/）
   - live.openaq_locations          # 同上（每輪 JSON 的 stations 段）
-  - live.water_outage_hourly       # water_outage，migration 593，待啟用（JSON 歸檔 water_outage/archives/，含案件原文）
-  - live.taoyuan_water_level       # taoyuan_water_level，migration 594，待啟用（JSON 歸檔 taoyuan_water_level/archives/）
+  - live.water_outage_hourly       # water_outage，migration 593，2026-12-22 起（JSON 歸檔 water_outage/archives/，含案件原文）
+  - live.taoyuan_water_level       # taoyuan_water_level，migration 594，2026-12-22 起（JSON 歸檔 taoyuan_water_level/archives/）
   - live.taoyuan_water_stations    # 同上（每輪 JSON 的 stations 段）
   - live.metoffice_warning_events  # metoffice_warnings，migration 562，待 pulse-host 啟用（JSON 歸檔 metoffice_warnings/archives/）
   - live.metoffice_obs_measurements  # metoffice_obs，migration 562，待 pulse-host 啟用（JSON 歸檔 metoffice_obs/archives/）
