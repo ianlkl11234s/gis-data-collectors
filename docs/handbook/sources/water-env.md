@@ -31,6 +31,12 @@
 - 守門：整頁結構化內容（公告日＋燈號）算 canonical hash，與 DB 最新一筆 `source_hash` 相同就整批跳過。
 - 已知坑：`drought_alert_current` 自 2026-05-15 後沒有再寫入，到 2026-10-05 約 143 天都沒人發現。原因疊了三層：hash 相同時 collector 提前 return 不寫心跳、DB 告警只看全域最新 `last_success_at`、HTTP 200 的空頁也被算成功。見 [collector-health 調查](../../investigations/2026-10-05-collector-health.md) 與 [operations.md](../operations.md)。
 
+### water_outage
+台水停水公告 https://web.water.gov.tw/wateroffapi/openData/export/json（無金鑰），每小時一次；寫 `live.water_outage_hourly`（gis-platform mig 593，保留 60 天）。
+- 上游只給目前公告中的案件，結束後查不到；案件原文隨 JSON 歸檔 S3 `water_outage/archives/`。
+- 空清單＝沒有案件，寫 0；讀不到或格式不對要失敗，不可寫 0。
+- 只含台灣自來水公司；戶數同一戶可能重複計入。計算方式與 mini `livelihoodItems.ts` 的 `waterItem` 相同，要一起改。
+
 ### river_water_level
 河川水位（水利署 OpenData nid 25768）。每 10 分鐘，Zeabur；寫 `live.river_water_level`；免金鑰。與 `iot_wra` 的河川站約 16% 重疊，兩邊都留。
 

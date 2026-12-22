@@ -2610,6 +2610,11 @@ class SupabaseWriter:
             with self._txn(conn) as cur:
                 execute_values(cur, sql, values, page_size=500)
 
+    def _transform_water_outage(self, result: dict, ts: datetime) -> list[dict]:
+        """台水停水每小時彙總：collector 已產出 TABLE_MAP 同名欄位。"""
+        cols = TABLE_MAP['water_outage']['columns']
+        return [{c: (ts.isoformat() if c == 'collected_at' else r[c]) for c in cols} for r in result.get('data', [])]
+
     def _transform_metoffice_warnings(self, result: dict, ts: datetime) -> list[dict]:
         """Met Office 警報版本：collector 已產出 TABLE_MAP 同名欄位；鍵欄缺的列不寫。"""
         cols = TABLE_MAP['metoffice_warnings']['columns']
@@ -2909,6 +2914,7 @@ class SupabaseWriter:
         'nusc_gamma_radiation': _transform_nusc_gamma_radiation,
         'openaq': _transform_openaq,
         'metoffice_warnings': _transform_metoffice_warnings,
+        'water_outage': _transform_water_outage,
         'metoffice_obs': _transform_metoffice_obs,
         'water_effluent_monitoring': _transform_water_effluent_monitoring,
         'cems_stack_monitoring': _transform_cems_stack_monitoring,

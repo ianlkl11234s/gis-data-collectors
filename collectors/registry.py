@@ -93,6 +93,7 @@ from .water_reservoir import WaterReservoirCollector
 from .water_reservoir_daily_ops import WaterReservoirDailyOpsCollector
 from .weather import WeatherCollector
 from .wra_drought_alert import WraDroughtAlertCollector
+from .water_outage import WaterOutageCollector
 from .youbike import YouBikeCollector
 from .correctional_daily_snapshot import CorrectionalDailySnapshotCollector
 from .animal_adoption import AnimalAdoptionCollector
@@ -189,6 +190,7 @@ COLLECTOR_REGISTRY: Tuple[CollectorEntry, ...] = (
     CollectorEntry(GroundwaterLevelCollector, "地下水水位收集器", "GROUNDWATER_LEVEL"),
     CollectorEntry(WaterReservoirDailyOpsCollector, "水庫每日營運資料收集器", "WATER_RESERVOIR_DAILY_OPS"),
     CollectorEntry(WraDroughtAlertCollector, "水情燈號 daily 收集器", "WRA_DROUGHT_ALERT"),
+    CollectorEntry(WaterOutageCollector, "台水停水公告每小時收集器", "WATER_OUTAGE"),
     CollectorEntry(IotWraCollector, "水利署 IoT 水文感測收集器", "IOT_WRA"),
     CollectorEntry(UswgCollector, "都市淹水感知器收集器（USWG）", "USWG", ("IOW_CLIENT_ID", "IOW_CLIENT_SECRET")),
     CollectorEntry(PrecipitationRasterCollector, "累積雨量柵格圖收集器", "PRECIPITATION_RASTER", ("IOW_CLIENT_ID", "IOW_CLIENT_SECRET")),

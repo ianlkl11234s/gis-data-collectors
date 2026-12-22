@@ -738,6 +738,15 @@ TABLE_MAP = {
         'upsert_strategy': 'do_nothing',
         'upstream_time_col': 'observed_at',
     },
+    'water_outage': {
+        # 台水停水公告每小時彙總 — gis-platform migration 593（每小時第一筆為準，DO NOTHING）
+        'history': 'live.water_outage_hourly',
+        'columns': ['observed_hour', 'observed_at', 'cases', 'planned_cases', 'households', 'unlisted_cases',
+                    'by_county', 'collected_at'],
+        'upsert_key': 'observed_hour',
+        'upsert_strategy': 'do_nothing',
+        'upstream_time_col': 'observed_at',
+    },
     'metoffice_warnings': {
         # 英國 Met Office NSWWS 警報版本 — gis-platform migration 562（只寫沒見過的版本，DO NOTHING）
         'history': 'live.metoffice_warning_events',
