@@ -68,6 +68,7 @@ SOURCES_DOC = {
     "cwa_marine_observation": "cwa-ncdr", "isohe_port_marine": "cwa-ncdr",
     "cwa_marine_alerts": "cwa-ncdr",
     "monitor_signals": "gov-misc",
+    "tfda_drug_shortage": "gov-misc",  # HiCloud VM 專用（external/tw_live_snapshots_vm/）
     "cwa_model_grids": "cwa-ncdr",
     "motcmpb_nav_notices": "marine-air-space",
     "ncdr_alerts": "cwa-ncdr", "lightning_cwa": "cwa-ncdr", "lightning_events": "cwa-ncdr",

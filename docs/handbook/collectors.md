@@ -4,7 +4,7 @@
 > **自動產生，勿手改**；跑 `python3 scripts/gen_handbook_catalog.py` 重產，`--check` 檢查是否最新（CI：`tests/test_handbook_catalog.py`）。
 > 來源：`collectors/registry.py`、`config.py` 的 `_COLLECTOR_TOGGLES`、`config/cross_layer_map.yaml`、`storage/supabase_tables.py` 的 `TABLE_MAP`、`config/realtime_tables.yaml`。要改內容就改這些來源（備註取自 cross_layer_map 的 notes）。
 
-共 128 筆（含排程 task），production 應在跑 112 筆。
+共 129 筆（含排程 task），production 應在跑 112 筆。
 
 欄位說明：
 
@@ -135,6 +135,7 @@
 | `tpml_seat` | 政府雜項 | 10 分 | pulse-host | live.tpml_seat_status<br>live.tpml_seat_current | current＋history | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#tpml_seat) | 北市圖 6 分館 29 區座位（seat.tpml.edu.tw，無金鑰） |
 | `fire119` | 政府雜項 | 30 分 | VM | live.fire119_incidents<br>live.pbs_road_events | history | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#fire119) | 排程 task（非 registry）；VM 專用（external/fire119_vm/），主 repo 沒有 collector，列在 sync_cross_layer_map.NON_COLLECTOR_TASK… |
 | `road_excavation` | 政府雜項 | 30 分 | VM | live.road_excavation_spans<br>live.road_excavation_source_status | history | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#road_excavation) | 排程 task（非 registry）；VM 專用（external/road_excavation_vm/），解析邏輯 utils/road_excavation.py，列在 sync_cross_layer_map.… |
+| `tfda_drug_shortage` | 政府雜項 | 6 小時 | 停用（VM） | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#tfda_drug_shortage) | 排程 task（非 registry）；擋境外 IP |
 | `tpe_flights` | 政府雜項 | 5 分 | 停用（VM） | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#tpe_flights) | 排程 task（非 registry）；VM 專用（external/tw_live_archive_vm/，單一 runner、只用標準函式庫），列在 sync_cross_layer_map.NON_COLLECTO… |
 | `tymc_trains` | 政府雜項 | 1 分 | 停用（VM） | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#tymc_trains) | 排程 task（非 registry）；VM 專用（external/tw_live_archive_vm/，單一 runner、只用標準函式庫），列在 sync_cross_layer_map.NON_COLLECTO… |
 | `wra_catchment_rain` | 政府雜項 | 6 小時 | 停用（VM） | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#wra_catchment_rain) | 排程 task（非 registry）；VM 專用（external/tw_live_archive_vm/，單一 runner、只用標準函式庫），列在 sync_cross_layer_map.NON_COLLECTO… |

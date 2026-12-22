@@ -1448,6 +1448,17 @@ cdc_dengue_cluster:
   critical: false
   notes: 擋境外 IP；每日 1 次；非流行季整天 0 筆屬預期（不可套 0 筆＝失敗），健康看 23 檔都 200 且 _all 與縣市聯集一致；S3 是唯一歷史正本（來源只給近兩週）
 
+tfda_drug_shortage:
+  label: 食藥署缺藥徵求公告
+  enabled: false  # 2026-12-22 寫好；部署到 HiCloud VM 並驗收後改 true
+  deployment: hicloud_vm
+  expected_interval_min: 360
+  supabase_tables: []  # 不寫 DB：R2 live/tw/drug_shortage/latest.json
+  s3_prefixes:
+    - {prefix: tfda_drug_shortage/archives/, expected_daily: true, archive_lag_days: 7}  # 本機保留 7 天才上傳
+  critical: false
+  notes: 擋境外 IP；VM 專用（external/tw_live_snapshots_vm/ 的 drug 子命令），列在 sync_cross_layer_map.NON_COLLECTOR_TASKS；只列首頁最近十來則公告，不是完整缺藥清單
+
 tpe_flights:
   label: 桃園機場航班動態（原始 CSV）
   enabled: false  # 2026-12-18 程式與測試完成、尚未部署；部署到 HiCloud VM 並驗收後改 true
