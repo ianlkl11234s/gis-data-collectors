@@ -248,4 +248,5 @@ TDCS M06A 旅次路徑（逐趟，約 134 MB gz／天）：與 `freeway_tdcs` �
 - 寫入：不寫 DB。R2 `live/tw/monitor_signals/latest.json`（`max-age=300`）；本機 JSON 每日歸檔 S3 `monitor_signals/archives/`。
 - 守門：某段失敗時保留上次內容與 `retrieved_at`，並記 `error`；連續 6 輪失敗才讓收集器報錯。啟動時從 R2 讀回上次檔案接續歷史。
 
-缺藥（食藥署藥品供應平台，`dsms.fda.gov.tw`）擋境外 IP，pulse-host 逾時，所以放 HiCloud VM：`external/tw_live_snapshots_vm/collect_tw_snapshots.py drug` → R2 `live/tw/drug_shortage/latest.json`，每 6 小時。只列首頁最近十來則公告，不是完整缺藥清單。
+### tfda_drug_shortage
+缺藥徵求公告（食藥署藥品供應平台，`dsms.fda.gov.tw`）擋境外 IP，pulse-host 逾時，所以放 HiCloud VM：`external/tw_live_snapshots_vm/collect_tw_snapshots.py drug` → R2 `live/tw/drug_shortage/latest.json`，每 6 小時。只列首頁最近十來則公告，不是完整缺藥清單。
