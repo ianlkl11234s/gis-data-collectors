@@ -475,8 +475,18 @@ class AISStreamWorker:
                 "FilterMessageTypes": list(MESSAGE_TYPES),
             }
             ws.send(json.dumps(subscription, separators=(",", ":")))
+            last_activity = time.monotonic()
             while not self.stop_event.is_set():
-                payload = ws.recv()
+                try:
+                    payload = ws.recv(timeout=max(1.0, config.AISSTREAM_DB_FLUSH_SECONDS))
+                except TimeoutError:
+                    # 上游可能連線正常卻不再送資料（不會丟例外），太久就當斷線重連
+                    idle = time.monotonic() - last_activity
+                    if idle >= config.AISSTREAM_IDLE_RECONNECT_SECONDS:
+                        raise ConnectionError(f"AISStream 已 {int(idle)} 秒沒有訊息，重新連線") from None
+                    self._maintain(subscription_confirmed)
+                    continue
+                last_activity = time.monotonic()
                 if payload is None:
                     raise ConnectionError("AISStream websocket closed")
                 if isinstance(payload, bytes):
@@ -512,22 +522,26 @@ class AISStreamWorker:
                 except queue.Full:
                     # 原始事件已在 spool；DB 壅塞時丟棄 normalized queue，不能阻塞 socket。
                     logger.warning("AISStream bounded queue full; raw event remains in spool")
-                self._drain_queue(max_items=50)
-                if self.spool.should_rotate():
-                    path = self.spool.rotate()
-                    if path and not path.exists():
-                        self.stats.s3_archives += 1
-                    # 上傳失敗留下的檔不必等到下次重啟才重試
-                    self.stats.s3_archives += self.spool.retry_pending()
-                if len(self._batch) >= config.AISSTREAM_DB_BATCH_SIZE or time.monotonic() - self._last_db_flush >= config.AISSTREAM_DB_FLUSH_SECONDS:
-                    self._flush_batch()
-                if time.monotonic() - self._health_last >= config.AISSTREAM_HEALTH_INTERVAL_SECONDS:
-                    self._write_health("connected")
+                self._maintain(subscription_confirmed)
         finally:
             try:
                 ws.close()
             except Exception:
                 pass
+
+    def _maintain(self, connected: bool) -> None:
+        """寫 DB、輪替 spool、回報 health；沒有新訊息時也要定期跑。"""
+        self._drain_queue(max_items=50)
+        if self.spool.should_rotate():
+            path = self.spool.rotate()
+            if path and not path.exists():
+                self.stats.s3_archives += 1
+            # 上傳失敗留下的檔不必等到下次重啟才重試
+            self.stats.s3_archives += self.spool.retry_pending()
+        if len(self._batch) >= config.AISSTREAM_DB_BATCH_SIZE or time.monotonic() - self._last_db_flush >= config.AISSTREAM_DB_FLUSH_SECONDS:
+            self._flush_batch()
+        if connected and time.monotonic() - self._health_last >= config.AISSTREAM_HEALTH_INTERVAL_SECONDS:
+            self._write_health("connected")
 
     def _drain_queue(self, max_items: int) -> None:
         for _ in range(max_items):

@@ -238,3 +238,58 @@ def test_collector_status_heartbeat_only_counts_new_db_writes():
     assert conn.calls[-1] == ("aisstream", False, 0, "socket closed")
     worker._report_heartbeat(conn, "stopped")
     assert len(conn.calls) == 2
+
+
+class _FakeSocket:
+    """依序回傳 payloads，之後一律逾時（連線正常但上游不送資料）。"""
+
+    def __init__(self, payloads, on_timeout):
+        self.payloads, self.on_timeout, self.closed = list(payloads), on_timeout, False
+
+    def send(self, _data): pass
+
+    def close(self): self.closed = True
+
+    def recv(self, timeout=None):
+        assert timeout, "recv 必須有逾時，否則上游不送資料時會永遠卡住"
+        if self.payloads:
+            return self.payloads.pop(0)
+        self.on_timeout()
+        raise TimeoutError
+
+
+def _idle_worker(monkeypatch, payloads):
+    import queue
+    import threading
+    import pytest
+    from workers import aisstream as mod
+
+    clock = {"t": 0.0}
+    monkeypatch.setattr(mod.time, "monotonic", lambda: clock["t"])
+    sock = _FakeSocket(payloads, lambda: clock.__setitem__("t", clock["t"] + 300))
+    monkeypatch.setattr(mod, "websocket_connect", lambda *_a, **_k: sock)
+    worker = AISStreamWorker.__new__(AISStreamWorker)
+    worker.api_key, worker.boxes = "k", []
+    worker.stop_event, worker.queue = threading.Event(), queue.Queue()
+    worker.stats = mod.WorkerStats()
+    worker.spool = type("Spool", (), {"append": lambda *_a: None, "exceeds_limit": lambda _s: False, "should_rotate": lambda _s: False})()
+    worker._batch, worker._last_db_flush, worker._health_last = [], 0.0, 0.0
+    calls = []
+    worker._drain_queue = lambda max_items: None
+    worker._flush_batch = lambda: calls.append("flush")
+    worker._write_health = lambda status: (calls.append(status), setattr(worker, "_health_last", clock["t"]))
+    with pytest.raises(ConnectionError, match="沒有訊息"):
+        worker._connect_and_consume()
+    return clock["t"], calls, sock
+
+
+def test_silent_stream_reconnects_and_keeps_flushing(monkeypatch):
+    ack = json.dumps({"MessageType": "SubscriptionConfirmation", "Message": {"CompressionEnabled": True}})
+    elapsed, calls, sock = _idle_worker(monkeypatch, [ack])
+    assert elapsed == 900 and sock.closed
+    assert calls.count("flush") >= 2 and "connected" in calls
+
+
+def test_silent_stream_without_ack_is_never_reported_connected(monkeypatch):
+    _elapsed, calls, _sock = _idle_worker(monkeypatch, [])
+    assert "connected" not in calls
