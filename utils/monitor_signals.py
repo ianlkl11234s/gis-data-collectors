@@ -226,7 +226,7 @@ def parse_cofacts(doc: dict) -> list[dict]:
         text = re.sub(r"https?://\S+|\S*@\S+|\+?\d[\d\- ]{7,}\d|(?i:line)\s*(?i:id)?\s*[:：]\s*\S+", " ", n["text"] or "")
         text = re.sub(r"\s+", " ", text).strip()
         if len(text) >= 8:
-            out.append({"text": text[:36], "asked": n["replyRequestCount"], "id": n["id"]})
+            out.append({"text": text[:36] + ("…" if len(text) > 36 else ""), "asked": n["replyRequestCount"], "id": n["id"]})
     return out[:5]
 
 
