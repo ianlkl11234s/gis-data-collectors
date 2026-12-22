@@ -1450,7 +1450,7 @@ cdc_dengue_cluster:
 
 tfda_drug_shortage:
   label: 食藥署缺藥徵求公告
-  enabled: false  # 2026-12-22 寫好；部署到 HiCloud VM 並驗收後改 true
+  enabled: true  # 2026-12-22 18:38 部署 HiCloud VM（external/tw_live_snapshots_vm/，cron :41 每 6 小時）
   deployment: hicloud_vm
   expected_interval_min: 360
   supabase_tables: []  # 不寫 DB：R2 live/tw/drug_shortage/latest.json
@@ -1583,7 +1583,7 @@ cwa_marine_alerts:
 
 monitor_signals:
   label: 監看模式公開訊號（通阻、血液、計畫停電、海纜、詐騙）
-  enabled: false  # 2026-12-22 寫好未部署；部署後改 true
+  enabled: true  # 2026-12-22 18:44 部署 pulse-host（986a69a），首輪 10 段全部讀到
   deployment: pulse_host  # 血液中心擋部分網段，pulse-host 實測 200
   expected_interval_min: 10
   supabase_tables: []  # 不寫 DB：R2 live/tw/monitor_signals/latest.json
