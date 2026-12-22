@@ -21,6 +21,7 @@ from .bus_intercity import BusIntercityCollector
 from .cwa_satellite import CWASatelliteCollector
 from .cwa_marine_observation import CwaMarineObservationCollector
 from .cwa_marine_alerts import CwaMarineAlertsCollector
+from .monitor_signals import MonitorSignalsCollector
 from .cdc_dengue_cluster import CdcDengueClusterCollector
 from .twc_supply_system_monthly import TwcSupplySystemMonthlyCollector
 from .motcmpb_nav_notices import MotcmpbNavNoticesCollector
@@ -170,6 +171,7 @@ COLLECTOR_REGISTRY: Tuple[CollectorEntry, ...] = (
     CollectorEntry(CWASatelliteCollector, "CWA Satellite 影像收集器", "CWA_SATELLITE", ("CWA_API_KEY",)),
     CollectorEntry(CwaMarineObservationCollector, "CWA 海洋浮標/潮位觀測收集器", "CWA_MARINE_OBSERVATION", ("CWA_API_KEY",)),
     CollectorEntry(CwaMarineAlertsCollector, "CWA 大潮／長浪警戒收集器", "CWA_MARINE_ALERTS"),
+    CollectorEntry(MonitorSignalsCollector, "監看模式公開訊號收集器", "MONITOR_SIGNALS"),
     CollectorEntry(CdcDengueClusterCollector, "疾管署登革熱聚集區收集器（VM）", "CDC_DENGUE_CLUSTER"),
     CollectorEntry(TwcSupplySystemMonthlyCollector, "台水主要供水系統月資料收集器", "TWC_SUPPLY_SYSTEM_MONTHLY"),
     CollectorEntry(MotcmpbNavNoticesCollector, "航港局航船布告收集器（VM）", "MOTCMPB_NAV_NOTICES"),

@@ -417,6 +417,7 @@ _COLLECTOR_TOGGLES = (
     ('CWA_SATELLITE',                True,  10),
     ('CWA_MARINE_OBSERVATION',       False, 15),  # O-B0076 + O-B0075 rolling 48h; CWA 官方整合入口
     ('CWA_MARINE_ALERTS',            False, 60),  # B8 N16：O-B0069 大潮＋O-B0070 長浪警戒（公開 S3、免金鑰）→ R2 live/tw/cwa_tide_swell_alerts/，不寫 DB
+    ('MONITOR_SIGNALS',              False, 10),  # 監看模式：營運通阻、血液庫存、計畫停電、海纜障礙、165 詐騙 → R2 live/tw/monitor_signals/，不寫 DB
     ('CDC_DENGUE_CLUSTER',           False, 1440), # B8 N02：疾管署登革熱聚集區（擋境外 IP，正式跑 HiCloud VM；pulse-host 維持 false）→ R2 live/tw/dengue_cluster/
     ('MOTCMPB_NAV_NOTICES',          False, 60),  # B8 N03：航港局航船布告（擋境外 IP，正式跑 HiCloud VM；pulse-host 維持 false）→ R2 live/tw/nav_notices/
     ('ISOHE_PORT_MARINE',            False, 10),  # Taiwan IP required; production runs through external HiCloud mirror

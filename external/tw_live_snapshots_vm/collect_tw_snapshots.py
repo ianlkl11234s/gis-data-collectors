@@ -7,6 +7,7 @@ collectors/cdc_dengue_cluster.py、collectors/motcmpb_nav_notices.py；解析邏
 
   python3 collect_tw_snapshots.py dengue   # cron 每日 1 次
   python3 collect_tw_snapshots.py nav      # cron 每小時
+  python3 collect_tw_snapshots.py drug     # cron 每 6 小時；食藥署缺藥徵求公告（監看模式用）
 
 本機：/var/lib/tw-live-snapshots/data/<collector>/YYYY/MM/DD/<collector>_HHMM.json（archive_tw_snapshots.py 每日上 S3）。
   - dengue 每輪都存正規化結果＋原始 23 檔（KB 級，空檔日也要留：來源只給近兩週，S3 是唯一的歷史正本）。
@@ -38,8 +39,9 @@ import tw_live_snapshots as T  # noqa: E402  部署時從主 repo utils/ scp 過
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/var/lib/tw-live-snapshots/data"))
 STATE_DIR = Path(os.environ.get("STATE_DIR", "/var/lib/tw-live-snapshots/state"))
-NAMES = {"dengue": "cdc_dengue_cluster", "nav": "motcmpb_nav_notices"}
-R2_KEYS = {"dengue": "live/tw/dengue_cluster/", "nav": "live/tw/nav_notices/"}
+NAMES = {"dengue": "cdc_dengue_cluster", "nav": "motcmpb_nav_notices", "drug": "tfda_drug_shortage"}
+R2_KEYS = {"dengue": "live/tw/dengue_cluster/", "nav": "live/tw/nav_notices/", "drug": "live/tw/drug_shortage/"}
+R2_FILE = {"drug": "latest.json"}  # 其餘是 latest.geojson
 R2_CACHE = "public, max-age=600"
 RETRY_ATTEMPTS = 3          # 每個請求最多試幾次（含第一次）
 RETRY_BACKOFF_S = (5, 15)   # 第 1、2 次失敗後等多久；cron timeout 600 s，總量要壓在其內
@@ -151,11 +153,17 @@ def run_nav(s, now):
     return latest, st, path, h
 
 
+def run_drug(s, now):
+    doc = {**T.drug_shortages(get_with_retry(s, T.DRUG_URL, timeout=60).content.decode("utf-8")), "retrieved_at": now.isoformat()}
+    path = write_local(NAMES["drug"], now, {"data": [doc], "row_count": len(doc["shortages"]), "collected_at": now.isoformat()})
+    return doc, {"feature_count": len(doc["shortages"]), "newest": doc["newest"]}, path, None
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
     which = sys.argv[1] if len(sys.argv) > 1 else ""
     if which not in NAMES:
-        logging.error("用法：collect_tw_snapshots.py dengue|nav")
+        logging.error("用法：collect_tw_snapshots.py dengue|nav|drug")
         return 2
     now = datetime.now(T.TPE).replace(microsecond=0)
     try:
@@ -167,14 +175,14 @@ def main() -> int:
 
 
 def _run(which: str, now) -> int:
-    fc, st, path, h = (run_dengue if which == "dengue" else run_nav)(session(), now)
+    fc, st, path, h = {"dengue": run_dengue, "nav": run_nav, "drug": run_drug}[which](session(), now)
     st["retrieved_at"] = now.isoformat()
     r2 = r2_client()
     r2_state = "skipped(no R2 keys)"
     if r2 is not None:
         r2_state = "unchanged"
         if h is None or _read_hash(f"{which}_r2") != h:
-            r2_put(r2, R2_KEYS[which] + "latest.geojson", fc)
+            r2_put(r2, R2_KEYS[which] + R2_FILE.get(which, "latest.geojson"), fc)
             if h is not None:
                 _write_hash(f"{which}_r2", h)
             r2_state = "published"

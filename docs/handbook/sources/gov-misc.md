@@ -226,3 +226,27 @@ TDCS M06A 旅次路徑（逐趟，約 134 MB gz／天）：與 `freeway_tdcs` �
 - 現值表（video_id 這類）失敗時保留舊值，搭配 TTL，不可清空。
 - 個資欄位（負責人、獸醫姓名）不寫進 DB。
 - 清冊的 enabled 要反映 production 實況，否則日報不會掃它（global_events 29 小時事件）。
+
+### monitor_signals
+監看模式用的公開訊號（2026-12-22 寫好，尚未部署）。一檔多段，各自成敗。
+
+| 段 | 來源 | 頻率 | 注意 |
+|---|---|---|---|
+| transit | TDX 台鐵、高鐵、四捷運、船班通阻 | 10 分 | 代碼沒有官方說明，只認標題「正常營運／營運正常」為正常，其餘原文照登；空清單當讀不到 |
+| blood | 台灣血液基金會首頁血液庫存 | 1 小時 | 只有三級：正常 7 日以上、偏低 4–7 日、急缺 4 日以下；沒有精確天數 |
+| outage | 台電計畫性工作停電 d077004 | 6 小時 | 上游每日 01:00 更新；沒有戶數；同一請求號數有多列範圍，要合併計算 |
+| cable | 數位部海纜障礙表 | 6 小時 | HTML 表有 rowspan；民國年 |
+| fraud | 165 打詐儀錶板 | 3 小時 | Date 是 UTC；財損單位萬元；是受理件數，不是發生日 |
+| tsa | TDX 松山機場 FIDS | 10 分 | 只存未來 3 小時的班數、延誤、取消 |
+| fuel | 中油主產品牌價（政府資料開放授權） | 6 小時 | 只有現價，歷史靠隨檔累積 |
+| lng | 能源署 LNG 月進口量 | 每日 | 進口量不是存量；政府沒有公布即時存量天數 |
+| talk | 維基台灣熱門條目、Cofacts | 1 小時 | 維基晚兩天；Cofacts 只取查核為不實者，並去掉網址、帳號、電話；不收 Google 熱搜（含點名真人的未查證傳聞） |
+| gps | gpsjam.org 日檔 | 12 小時 | 晚一到兩天；首次補 14 天；未見授權標示，須標註來源 |
+
+使用條款（2026-12-22 查）：台灣血液基金會網站寫明「未經同意不得轉載」，站主 2026-12-22 決定照常顯示庫存狀態並附來源連結；對方若反映就撤下。
+
+- 寫入：不寫 DB。R2 `live/tw/monitor_signals/latest.json`（`max-age=300`）；本機 JSON 每日歸檔 S3 `monitor_signals/archives/`。
+- 守門：某段失敗時保留上次內容與 `retrieved_at`，並記 `error`；連續 6 輪失敗才讓收集器報錯。啟動時從 R2 讀回上次檔案接續歷史。
+
+### tfda_drug_shortage
+缺藥徵求公告（食藥署藥品供應平台，`dsms.fda.gov.tw`）擋境外 IP，pulse-host 逾時，所以放 HiCloud VM：`external/tw_live_snapshots_vm/collect_tw_snapshots.py drug` → R2 `live/tw/drug_shortage/latest.json`，每 6 小時。只列首頁最近十來則公告，不是完整缺藥清單。

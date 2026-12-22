@@ -168,6 +168,19 @@ DEFAULT_TARGETS: list[dict] = [
         "expected_interval_min": 1440,
         "max_success_age_min": 1440,  # log 只讀 24h，等於「過去 24 小時要有一次成功」
     },
+    {
+        "name": "tfda_drug_shortage",
+        "log_path": "/var/log/tw-live-snapshots/collect.log",
+        "data_dir": "/var/lib/tw-live-snapshots/data/tfda_drug_shortage",
+        "outbound": [
+            {"label": "tfda_dsms", "host": "dsms.fda.gov.tw", "path": "/"},
+        ],
+        "run_pattern": r"\[INFO\] drug: features=|\[ERROR\] drug: FAILED: ",
+        # 0 筆＝首頁沒有短缺公告，有跑完就算成功
+        "success_pattern": r"\[INFO\] drug: features=(\d+) ",
+        "expected_interval_min": 360,
+        "max_success_age_min": 780,  # 每 6 小時一次，漏兩輪才紅
+    },
     # tw-live-archive（2026-12-18，尚未部署）：live_archive.py 每輪一行「<source>: ok …／FAILED: …」，五個來源共用一份 log。
     # 內容沒變不存檔（只記 heartbeat），所以 data_dir 新鮮度不代表有跑，一律看成功行。
     # office_queues 只在週一到週五 08:00–17:55 跑：週末空窗約 62 小時，window_h／max_success_age_min 放寬到涵蓋它。
@@ -455,7 +468,7 @@ ARCHIVE_TARGETS: list[dict] = [
     {"app": "road-excavation", "root": "/var/lib/road-excavation/data", "collectors": ["road_excavation"],
      "default_retention": 3},
     {"app": "tw-live-snapshots", "root": "/var/lib/tw-live-snapshots/data",
-     "collectors": ["cdc_dengue_cluster", "motcmpb_nav_notices"], "default_retention": 7},
+     "collectors": ["cdc_dengue_cluster", "motcmpb_nav_notices", "tfda_drug_shortage"], "default_retention": 7},
     {"app": "tw-live-archive", "root": "/var/lib/tw-live-archive/data",
      "collectors": ["tpe_flights", "tymc_trains", "wra_catchment_rain", "office_queues", "yushan_trails",
                     "wra_river_alert_levels"],
