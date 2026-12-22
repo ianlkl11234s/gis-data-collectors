@@ -82,6 +82,8 @@ def test_disabled_tables_sql_is_byte_identical_to_legacy():
     for name, cfg in TABLE_MAP.items():
         if not cfg.get('current') or cfg.get('current_skip_unchanged'):
             continue
+        if ',' in cfg['current_key']:
+            continue  # 複合鍵是後來才有的形狀，舊版沒有對照（test_colife_pm25 另測）
         cols = cfg.get('current_columns', cfg['columns'])
         touch = bool(cfg.get('current_touch_updated_at'))
         got = build_current_upsert_sql(cfg['current'], cols, cfg['current_key'], touch_updated_at=touch)
