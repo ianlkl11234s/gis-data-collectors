@@ -2615,6 +2615,27 @@ class SupabaseWriter:
         cols = TABLE_MAP['water_outage']['columns']
         return [{c: (ts.isoformat() if c == 'collected_at' else r[c]) for c in cols} for r in result.get('data', [])]
 
+    def _transform_taoyuan_water_level(self, result: dict, ts: datetime) -> list[dict]:
+        """桃園水位站讀值：collector 已產出 TABLE_MAP 同名欄位。"""
+        cols = TABLE_MAP['taoyuan_water_level']['columns']
+        return [{c: (ts.isoformat() if c == 'collected_at' else r[c]) for c in cols} for r in result.get('data', [])]
+
+    def _upsert_taoyuan_water_stations(self, rows: list[dict]) -> None:
+        """upsert 桃園水位站站點與警戒值到 live.taoyuan_water_stations（沒變的站不 UPDATE）。"""
+        if not rows:
+            return
+        cols = ['station_id', 'name', 'town', 'lat', 'lng', 'yellow_alert_m', 'red_alert_m', 'updated_at']
+        update_cols = cols[1:]
+        update_set = ', '.join(f"{c} = EXCLUDED.{c}" for c in update_cols)
+        sql = (
+            f"INSERT INTO live.taoyuan_water_stations AS s ({','.join(cols)}) VALUES %s "
+            f"ON CONFLICT (station_id) DO UPDATE SET {update_set} "
+            f"WHERE {_station_changed_cond(update_cols)}"
+        )
+        with self._pool.borrow() as conn:
+            with self._txn(conn) as cur:
+                execute_values(cur, sql, [tuple(r[c] for c in cols) for r in rows], page_size=500)
+
     def _transform_metoffice_warnings(self, result: dict, ts: datetime) -> list[dict]:
         """Met Office 警報版本：collector 已產出 TABLE_MAP 同名欄位；鍵欄缺的列不寫。"""
         cols = TABLE_MAP['metoffice_warnings']['columns']
@@ -2915,6 +2936,7 @@ class SupabaseWriter:
         'openaq': _transform_openaq,
         'metoffice_warnings': _transform_metoffice_warnings,
         'water_outage': _transform_water_outage,
+        'taoyuan_water_level': _transform_taoyuan_water_level,
         'metoffice_obs': _transform_metoffice_obs,
         'water_effluent_monitoring': _transform_water_effluent_monitoring,
         'cems_stack_monitoring': _transform_cems_stack_monitoring,

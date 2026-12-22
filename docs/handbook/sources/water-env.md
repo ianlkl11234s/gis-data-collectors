@@ -31,6 +31,13 @@
 - 守門：整頁結構化內容（公告日＋燈號）算 canonical hash，與 DB 最新一筆 `source_hash` 相同就整批跳過。
 - 已知坑：`drought_alert_current` 自 2026-05-15 後沒有再寫入，到 2026-10-05 約 143 天都沒人發現。原因疊了三層：hash 相同時 collector 提前 return 不寫心跳、DB 告警只看全域最新 `last_success_at`、HTTP 200 的空頁也被算成功。見 [collector-health 調查](../../investigations/2026-10-05-collector-health.md) 與 [operations.md](../operations.md)。
 
+### taoyuan_water_level
+桃園市自建水位站（data.gov.tw 178962，XML、無金鑰），每 10 分鐘；寫 `live.taoyuan_water_level`（gis-platform mig 594，保留 30 天）與 `live.taoyuan_water_stations`（沒變不寫）。
+- 148 站；2026-12-22 以座標比對，76 站在 100 公尺內已有 `iot_wra` 河川站，72 站沒有。低於 90% 重複，兩邊都留。
+- 76 組當時的數值有 63 組差不到 0.1 公尺；有幾站 IoT 是 0 而桃園有值。警戒值只和本來源的水位比。
+- 警戒值 0＝未設定，存 NULL；個別站會停更，觀測時間照上游。
+- pulse-host 可連（2026-12-22 實測 0.4 秒），不需要台灣 VM。
+
 ### water_outage
 台水停水公告 https://web.water.gov.tw/wateroffapi/openData/export/json（無金鑰），每小時一次；寫 `live.water_outage_hourly`（gis-platform mig 593，保留 60 天）。
 - 上游只給目前公告中的案件，結束後查不到；案件原文隨 JSON 歸檔 S3 `water_outage/archives/`。
