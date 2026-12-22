@@ -113,6 +113,8 @@ _REALTIME_TABLES_EXEMPT = {
         "cems_stack_current 代監控",
     "live.metoffice_obs_stations":         # 只在發現新站時寫，不是心跳；新鮮度看 metoffice_obs_measurements.observed_at
         "metoffice_obs_measurements（observed_at，主鍵開頭）代監控",
+    "live.taoyuan_water_stations":         # 站點與警戒值有變才 UPDATE，不是心跳；新鮮度看 taoyuan_water_level.observed_at
+        "taoyuan_water_level（observed_at，主鍵開頭）代監控",
     "live.openaq_locations":               # 測站 metadata 有變才 UPDATE，不是心跳；新鮮度看 openaq_measurements.observed_at
         "openaq_measurements（observed_at，主鍵開頭）代監控",
     "live.flight_trails":                  # partitioned parent 恆空，NEVER 是預期，已刻意移除

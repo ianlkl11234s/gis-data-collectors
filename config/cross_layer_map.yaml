@@ -628,6 +628,17 @@ water_outage:
   critical: false
   notes: 上游只給目前公告中的案件，每小時存原文＋一列彙總；沒有案件寫 0、讀不到不寫。讀者：mini 監看模式「跟平常比」
 
+taoyuan_water_level:
+  label: 桃園市自建水位站
+  enabled: false  # 待 gis-platform mig 594 套用、TAOYUAN_WATER_LEVEL_ENABLED=true
+  deployment: pulse_host
+  expected_interval_min: 10
+  supabase_tables: [live.taoyuan_water_level, live.taoyuan_water_stations]
+  s3_prefixes:
+    - {prefix: taoyuan_water_level/archives/, expected_daily: true}
+  critical: false
+  notes: 148 站（76 站 100 公尺內已有 iot_wra 河川站）；上游只給各站最新一筆；警戒值只能和本來源水位比。pulse-host 2026-12-22 實測可連
+
 iot_wra:
   label: 水利署 IoT 感測
   enabled: true

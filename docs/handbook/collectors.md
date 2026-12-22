@@ -4,7 +4,7 @@
 > **自動產生，勿手改**；跑 `python3 scripts/gen_handbook_catalog.py` 重產，`--check` 檢查是否最新（CI：`tests/test_handbook_catalog.py`）。
 > 來源：`collectors/registry.py`、`config.py` 的 `_COLLECTOR_TOGGLES`、`config/cross_layer_map.yaml`、`storage/supabase_tables.py` 的 `TABLE_MAP`、`config/realtime_tables.yaml`。要改內容就改這些來源（備註取自 cross_layer_map 的 notes）。
 
-共 124 筆（含排程 task），production 應在跑 109 筆。
+共 125 筆（含排程 task），production 應在跑 109 筆。
 
 欄位說明：
 
@@ -58,6 +58,7 @@
 | `water_reservoir_daily_ops` | 水利／環境 | 1 日 | VM | live.reservoir_daily_ops | history | 見 retention_policies | [sources/water-env](sources/water-env.md#water_reservoir_daily_ops) | 官方 09:30 後更新，排程晚於資料源發布即可能延遲 |
 | `wra_drought_alert` | 水利／環境 | 1 日 | VM | public.drought_alert_history<br>public.drought_alert_current | current＋history | 見 retention_policies | [sources/water-env](sources/water-env.md#wra_drought_alert) | 監控門檻 30 日；current 表列 realtime_tables（fetched_at），history 由 current 代監控（測試豁免） |
 | `water_outage` | 水利／環境 | 1 小時 | 停用 | live.water_outage_hourly | history | 見 retention_policies | [sources/water-env](sources/water-env.md#water_outage) | 上游只給目前公告中的案件，每小時存原文＋一列彙總 |
+| `taoyuan_water_level` | 水利／環境 | 10 分 | 停用 | live.taoyuan_water_level<br>live.taoyuan_water_stations | history＋reference | 見 retention_policies | [sources/water-env](sources/water-env.md#taoyuan_water_level) | 148 站（76 站 100 公尺內已有 iot_wra 河川站） |
 | `iot_wra` | 水利／環境 | 1 小時 | pulse-host | live.iot_wra_measurements | history | 見 retention_policies | [sources/water-env](sources/water-env.md#iot_wra) | 監控門檻 10 分 |
 | `uswg` | 水利／環境 | 10 分 | pulse-host | live.uswg_measurements | history | 見 retention_policies | [sources/water-env](sources/water-env.md#uswg) | 需 IOW_CLIENT_ID、IOW_CLIENT_SECRET |
 | `precipitation_raster` | 水利／環境 | 1 小時 | pulse-host | live.precipitation_raster_frames | history | 見 retention_policies | [sources/water-env](sources/water-env.md#precipitation_raster) | 需 IOW_CLIENT_ID、IOW_CLIENT_SECRET；上游柵格發布常延遲 1-2h → interval 放寬 120 避免 STALE 誤報（collector 每 60min 跑） |
