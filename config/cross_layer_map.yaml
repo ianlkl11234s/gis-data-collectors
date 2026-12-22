@@ -617,6 +617,17 @@ wra_drought_alert:
   critical: false
   notes: 2026-07-08 依主站 env 校正 enabled；current 表列 realtime_tables（fetched_at），history 由 current 代監控（測試豁免）。2026-11-30 起移到 HiCloud VM（external/wra_vm/，同一份主 repo 程式）：水利署 F5 自 2026-11-27 起對 pulse-host 回 Request Rejected（擋 IP），台灣 IP 正常；pulse-host 端 env 設 false。
 
+water_outage:
+  label: 台水停水公告
+  enabled: false  # 待 gis-platform mig 593 套用、WATER_OUTAGE_ENABLED=true
+  deployment: pulse_host
+  expected_interval_min: 60
+  supabase_tables: [live.water_outage_hourly]
+  s3_prefixes:
+    - {prefix: water_outage/archives/, expected_daily: true}
+  critical: false
+  notes: 上游只給目前公告中的案件，每小時存原文＋一列彙總；沒有案件寫 0、讀不到不寫。讀者：mini 監看模式「跟平常比」
+
 iot_wra:
   label: 水利署 IoT 感測
   enabled: true
