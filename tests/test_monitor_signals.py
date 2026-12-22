@@ -19,6 +19,20 @@ def test_transit_normal_and_verbatim_alert():
     assert [(a["title"], a["text"], a["status"]) for a in got] == [("板南線號誌異常", "列車間距加大", 2)]
 
 
+@pytest.mark.parametrize("title", ["尚未恢復正常營運", "因停電暫時無法正常營運", "正常營運時間調整公告"])
+def test_transit_negated_normal_is_an_alert(title):
+    assert [a["title"] for a in M.parse_transit([{"Title": title, "Status": 2}], NOW)] == [title]
+
+
+def test_plain_requests_have_bounded_retries(monkeypatch):
+    import collectors.monitor_signals as C
+    monkeypatch.setattr(C, "TDXSession", lambda: None)
+    monkeypatch.setattr(C, "TDXAuth", lambda session: None)
+    monkeypatch.setattr(C, "get_r2_storage", lambda: None)
+    retry = C.MonitorSignalsCollector()._session.get_adapter("https://www.blood.org.tw/").max_retries
+    assert retry.total == 2 and 503 in retry.status_forcelist and "POST" in retry.allowed_methods
+
+
 @pytest.mark.parametrize("doc", [[], {"Alerts": []}, {"Alerts": [{"Status": 1}]}])
 def test_transit_empty_is_not_normal(doc):
     with pytest.raises(ValueError):
