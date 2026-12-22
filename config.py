@@ -200,7 +200,8 @@ COLLECTOR_RETENTION_OVERRIDES = {
                  'river_water_level', 'groundwater_level', 'water_reservoir',
                  'water_reservoir_daily_ops', 'news_events', 'cwa_marine_observation',
                  'isohe_port_marine', 'cloudflare_radar', 'ioda_internet_health',
-                 'ripe_atlas_internet_health', 'global_events')
+                 'ripe_atlas_internet_health', 'global_events',
+                 'colife_pm25')
     if os.getenv(f'{name.upper()}_ARCHIVE_RETENTION_DAYS')
 }
 # High-volume marine snapshots use the documented three-day local recovery
@@ -210,6 +211,8 @@ COLLECTOR_RETENTION_OVERRIDES.setdefault('isohe_port_marine', 3)
 # JMA：本地只需撐到隔天 03:00 歸檔驗證完成；冷資料在 S3（ADR-0021，2026-10-09）
 for _jma_name in ('jma_amedas', 'jma_warnings', 'jma_quake', 'jma_raster', 'jma_seasonal', 'jma_ocean_env'):
     COLLECTOR_RETENTION_OVERRIDES.setdefault(_jma_name, 2)
+# colife_pm25 一輪約 1 萬列 JSON、每 10 分鐘一輪：本地只撐到歸檔驗證完成
+COLLECTOR_RETENTION_OVERRIDES.setdefault('colife_pm25', 2)
 COLLECTOR_RETENTION_OVERRIDES.setdefault('cloudflare_radar', 3)
 COLLECTOR_RETENTION_OVERRIDES.setdefault('ioda_internet_health', 3)
 COLLECTOR_RETENTION_OVERRIDES.setdefault('ripe_atlas_internet_health', 3)
@@ -426,6 +429,7 @@ _COLLECTOR_TOGGLES = (
     ('AIR_QUALITY_IMAGERY',          False, 60),
     ('AIR_QUALITY',                  False, 60),
     ('AIR_QUALITY_MICROSENSORS',     False, 5),
+    ('COLIFE_PM25',                  False, 10),  # 民生公共物聯網環境部 PM2.5 微型感測 → live.micro_sensor_current source='colife_epa'（只留最新值；先套 gis-platform mig 594 再開）
     ('TAICHUNG_MICROSENSORS',        False, 10),  # ⚠️ 2026-12-11 起改跑 HiCloud VM（external/taichung_microsensors_vm/），VM 驗證後 pulse-host 設 false。COL-MICRO-1：臺中市微型感測（data.gov.tw 152428，免金鑰，上游每 10 分鐘）→ live.micro_sensor_readings source='taichung'
     ('WATER_RESERVOIR',              False, 60),   # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；水庫水情＋基本資料
     ('RIVER_WATER_LEVEL',            False, 10),   # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；河川水位
@@ -832,6 +836,11 @@ AIR_QUALITY_MICROSENSORS_MAX_AGE_MIN = int(os.getenv('AIR_QUALITY_MICROSENSORS_M
 # 臺中市微型感測（collectors/taichung_microsensors.py）：同一套離群與上游凍結守門
 TAICHUNG_MICROSENSORS_PM25_OUTLIER = float(os.getenv('TAICHUNG_MICROSENSORS_PM25_OUTLIER', '500'))
 TAICHUNG_MICROSENSORS_MAX_AGE_MIN = int(os.getenv('TAICHUNG_MICROSENSORS_MAX_AGE_MIN', '60'))
+
+# 民生公共物聯網 PM2.5 微型感測（collectors/colife_pm25.py）：約 11 頁／輪
+COLIFE_PM25_OUTLIER = float(os.getenv('COLIFE_PM25_OUTLIER', '500'))
+COLIFE_PM25_MAX_AGE_MIN = int(os.getenv('COLIFE_PM25_MAX_AGE_MIN', '60'))
+COLIFE_PM25_MAX_PAGES = int(os.getenv('COLIFE_PM25_MAX_PAGES', '30'))
 
 # 垃圾車 GPS — 城市清單與 quiet hours
 # 已驗證可打的 3 個城市：Kaohsiung / NewTaipei / Tainan（台北無公開 GPS API）

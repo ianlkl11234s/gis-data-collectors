@@ -78,7 +78,14 @@
 全台空品色階圖 PNG（airtw）。每小時，Zeabur；寫 `live.aqi_imagery_frames`（PK `(product_type, observed_at)`），影像雙寫 R2。DB 清理要等 `image_key` 已填（同 `cwa_satellite` 的守衛），見 [data-lifecycle.md](../data-lifecycle.md)。
 
 ### air_quality_microsensors
-LASS AirBox 微型感測器（約 500 點）。每 5 分鐘，Zeabur；寫 `live.micro_sensor_readings`；免金鑰。已知坑：上游 2026-09-01 起凍結（仍回 200），上游最新觀測超過 60 分鐘就不寫 DB（COL-MICRO-1）。
+**2026-12-22 停用**（前端已下架，改收 colife_pm25；開關保持 false，類別留著給繼承者）。LASS AirBox 微型感測器（約 500 點）。每 5 分鐘，Zeabur；寫 `live.micro_sensor_readings`；免金鑰。已知坑：上游 2026-09-01 起凍結（仍回 200），上游最新觀測超過 60 分鐘就不寫 DB（COL-MICRO-1）。
+
+### colife_pm25
+民生公共物聯網環境部 PM2.5 微型感測（`sta.colife.org.tw` SensorThings，約 1.1 萬個感測器、有回報約 9 千，免金鑰）。每 10 分鐘，pulse-host；**只寫最新值** `live.micro_sensor_current`（`source='colife_epa'`，gis-platform mig 594），歷史只在 S3 `colife_pm25/archives/`。預設停用。
+- 一輪 11 頁、約 40 秒；任一頁失敗整輪失敗。DB 寫入失敗不進 buffer（補寫舊批次會蓋掉新值）。
+- 不寫：沒有座標或觀測、時間沒時區、PM2.5 不在 0～500、觀測超過 7 天或落在未來。
+- 臺中市微型感測的裝置代碼就是本來源的 `deviceName`（2026-12-22 實測 1,142 筆中 1,137 筆相同）；本表照收，`get_micro_sensors_latest` 讀取時臺中有新值就以臺中為準。
+- 本地原始檔一輪約 3 MB，預設只留 2 天（`COLIFE_PM25_ARCHIVE_RETENTION_DAYS`）。
 
 ### taichung_microsensors
 臺中市空氣品質微型感測（data.gov.tw 152428，約 1,160 點，政府資料開放授權）。每 10 分鐘，pulse-host；寫 `live.micro_sensor_readings`（`source='taichung'`，與 LASS 同表）；免金鑰。

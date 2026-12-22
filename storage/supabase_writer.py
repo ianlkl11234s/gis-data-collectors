@@ -436,7 +436,9 @@ class SupabaseWriter:
     # jma_raster／jma_ocean_env（COL-F010）：weather_raster_frames 的 upsert 刻意允許 ok→partial（收尾降級），
     #   失敗批進 buffer 後在較新的 ok 之後 replay 會把 ok 蓋回舊 partial。兩支本來就把列留在
     #   /data/state/<collector>/<產品>.json 的 pending_frames／pending_daily，DB 成功才清，下一輪重送最新狀態。
-    NO_BUFFER_COLLECTORS = frozenset({'jma_warnings', 'env_jp_wbgt', 'jma_raster', 'jma_ocean_env'})
+    # colife_pm25 只寫最新值：事後補寫舊批次會把較新的值蓋掉，歷史已在 S3
+    NO_BUFFER_COLLECTORS = frozenset({'jma_warnings', 'env_jp_wbgt', 'jma_raster', 'jma_ocean_env',
+                                      'colife_pm25'})
 
     def _should_buffer(self, collector_name: str) -> bool:
         if collector_name in self.NO_BUFFER_COLLECTORS:
@@ -1968,6 +1970,26 @@ class SupabaseWriter:
             })
         return records
 
+    def _transform_colife_pm25(self, result: dict, ts: datetime) -> list[dict]:
+        """環境部 PM2.5 微型感測 → live.micro_sensor_current。缺座標／裝置碼／觀測時間的列不寫。"""
+        records = []
+        for r in result.get('data', []):
+            lat, lng = r.get('latitude'), r.get('longitude')
+            if lat is None or lng is None or not r.get('device_id') or not r.get('observed_at'):
+                continue
+            records.append({
+                'source': r['source'],
+                'device_id': r['device_id'],
+                'device_name': r.get('device_name'),  # 與臺中市裝置代碼相同者，DB 讀取時去重
+                'site_name': r.get('site_name'),
+                'area': r.get('area'),
+                'pm25': r.get('pm25'),
+                'observed_at': r['observed_at'],
+                'collected_at': ts.isoformat(),
+                'geom': f'SRID=4326;POINT({lng} {lat})',
+            })
+        return records
+
     def _transform_er_hospital_realtime(self, result: dict, ts: datetime) -> list[dict]:
         """健保署重度級急救責任醫院急診即時量能。
 
@@ -2863,6 +2885,7 @@ class SupabaseWriter:
         'foursquare_poi': _transform_foursquare_poi,
         'air_quality_imagery': _transform_air_quality_imagery,
         'air_quality': _transform_air_quality,
+        'colife_pm25': _transform_colife_pm25,
         'air_quality_microsensors': _transform_air_quality_microsensors,
         'taichung_microsensors': _transform_air_quality_microsensors,  # 同表同欄位，source 由 collector 帶
         'waste_positions': _transform_waste_positions,
@@ -2970,7 +2993,8 @@ class SupabaseWriter:
                 return v
 
             dedup_cols = table_config.get('history_dedup_cols')
-            history_records = records
+            # 沒有 history 的表只寫 current（歷史在 S3）
+            history_records = records if table_config.get('history') else []
             dedup_skipped = 0
             is_heartbeat = False
             if dedup_cols and table_config.get('current') and table_config.get('current_key'):
@@ -3018,7 +3042,8 @@ class SupabaseWriter:
             dedup_active = bool(dedup_cols and table_config.get('current') and table_config.get('current_key'))
             has_conflict = bool(table_config.get('upsert_key'))
             rows_basis = 'dedup' if (dedup_active or has_conflict) else 'append'
-            new_rows: Optional[int] = 0
+            # 只寫 current 的 upsert 分不出新增與更新 → 記未知
+            new_rows: Optional[int] = 0 if table_config.get('history') else None
             returning = None
 
             if values:
@@ -3080,7 +3105,6 @@ class SupabaseWriter:
             if 'current' in table_config:
                 current_cols = table_config.get('current_columns', columns)
                 key = table_config['current_key']
-                key_idx = current_cols.index(key) if key in current_cols else 0
                 skip_cfg = table_config.get('current_skip_unchanged')
                 current_sql = build_current_upsert_sql(
                     table_config['current'], current_cols, key,
@@ -3091,9 +3115,10 @@ class SupabaseWriter:
 
                 # 去重：同一 key 只保留最後出現的那筆
                 seen = {}
+                key_cols = key.split(',')  # 複合鍵 'a,b'
                 for r in records:
-                    k = r.get(key)
-                    if k is not None:
+                    k = tuple(r.get(c) for c in key_cols)
+                    if None not in k:
                         seen[k] = tuple(r.get(c) for c in current_cols)
                 current_values = list(seen.values())
 
