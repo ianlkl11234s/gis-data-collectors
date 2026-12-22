@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""HiCloud VM：5 組台灣即時資料「只存原始檔」收集器（不寫 Supabase、不寫 R2；S3 是歷史正本）。
+"""HiCloud VM：6 組台灣即時資料「只存原始檔」收集器（不寫 Supabase；S3 是歷史正本）。
+
+其中兩組另放一份「最新原始檔」到 R2 給網站 Monitor 讀（R2_LATEST）：正式站主機在境外，直連來源會逾時。
 
   python3 live_archive.py tpe_flights          # 桃機航班 CSV，cron 每 5 分
   python3 live_archive.py tymc_trains          # 桃捷列車位置 JSON，cron 每 1 分
   python3 live_archive.py wra_catchment_rain   # 水利署集水區雨量 3 份 JSON，cron 每 6 小時
   python3 live_archive.py office_queues        # 新北戶政＋外交部領事局等候人數，上班時間每 5 分
   python3 live_archive.py yushan_trails        # 玉山路線狀態 JSON，cron 每小時
+  python3 live_archive.py wra_river_alert_levels  # 水利署河川警戒水位 JSON，cron 每 6 小時
 
 只用標準函式庫（VM 1 核 920 MB，忙時可用不到 300 MB）。每個來源一次跑完就結束，不常駐。
 
@@ -25,6 +28,7 @@ from __future__ import annotations
 import csv
 import gzip
 import hashlib
+import hmac
 import io
 import json
 import logging
@@ -73,6 +77,13 @@ OFFICE_GAP_S = 0.3                  # 同一輪各請求之間的間隔
 OFFICE_TIMEOUT_S = 8                # 單一戶政所請求逾時（不重試，下一輪 5 分鐘後再來）
 RUN_BUDGET_S = {"office_queues": 180, "wra_catchment_rain": 840}   # 整輪時間預算；wrapper 的 timeout 是 240／900 秒，SIGTERM 不會跑 finally
 OFFICE_FAIL_RATIO = 0.2             # 各所失敗比例超過這個才算整組告警（exit 1）
+
+# 每輪抓到驗證過的好內容就覆寫一份（沒變也寫）：物件的 Last-Modified＝最後一次抓成功的時間，網站據此判斷是否過期。
+R2_KEYS = ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_ENDPOINT_URL", "R2_BUCKET")
+R2_LATEST = {
+    "tpe_flights": ("live/tw/tpe_flights/latest.csv", "text/csv; charset=utf-8"),
+    "wra_river_alert_levels": ("live/tw/wra_river_alert_levels/latest.json", "application/json; charset=utf-8"),
+}
 INDEX_URL = "https://data.ntpc.gov.tw/api/datasets/3121c2fa-feac-487b-8495-731830a43b0f/csv/file"
 BOCA_URL = "https://www.boca.gov.tw/sp-wain-board-rss-1.xml"
 
@@ -250,6 +261,7 @@ def validate_trains(body: bytes, now: datetime) -> dict:
 
 
 WRA_KEYS = ("locationid", "stationname", "date", "time", "value")
+ALERT_MIN_ROWS = 100                # 2026-12-22 實測 200 站
 WRA_MIN_ROWS = 100                  # 2026-12-18 實測 178988=598、178989=7,566、178990=676 列（26 個時次）
 
 
@@ -264,6 +276,15 @@ def validate_wra(body: bytes, now: datetime) -> dict:
     slots = {(r.get("date"), r.get("time")) for r in rows if isinstance(r, dict)}
     latest = max((f"{d} {t}" for d, t in slots if d and t), default=None)
     return {"rows": len(rows), "time_slots": len(slots), "latest_obs": latest}
+
+
+def validate_alert_levels(body: bytes, now: datetime) -> dict:
+    rows = _json(body)
+    if not isinstance(rows, list) or len(rows) < ALERT_MIN_ROWS:
+        raise ValidationError(f"預期至少 {ALERT_MIN_ROWS} 列的 JSON 陣列")
+    for r in rows:
+        _need_keys(r, ("流域名稱", "水位站名", "一級警戒水位", "二級警戒水位", "三級警戒水位"), "警戒水位列")
+    return {"rows": len(rows)}
 
 
 def validate_trails(body: bytes, now: datetime) -> dict:
@@ -333,6 +354,8 @@ SIMPLE = {
     "yushan_trails": [PartSpec("", "https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/"
                                  "B64F030D-ADFD-46AC-9A35-71D6712AD63A/resource/BB2E39A9-CF92-4F26-8A6D-D45FF06A5B29/download",
                                "json", validate_trails, frozenset({"opdadm.moi.gov.tw"}), attempts=3, timeout=60)],
+    "wra_river_alert_levels": [PartSpec("", f"{WRA_BASE}39ad439a-f7aa-4fd4-b1a7-e4622852cc69?format=JSON", "json",
+                                        validate_alert_levels, WRA_HOSTS, attempts=3, timeout=60)],
 }
 GAP_S = {"wra_catchment_rain": 2.0, "office_queues": OFFICE_GAP_S}
 SOURCES = tuple(SIMPLE) + ("office_queues",)
@@ -373,6 +396,56 @@ def office_specs_from_index(body: bytes) -> tuple[list[PartSpec], list[dict], li
         used.add(name)
         specs.append(_office_spec(name, url))
     return specs, skipped, shared
+
+
+# ─── 最新檔放 R2（S3 相容 API、SigV4；不用 boto3，省 VM 記憶體）─────────────────
+
+class _NoRedirect(request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):          # 帶簽章的請求不跟轉址
+        return None
+
+
+def r2_put(key: str, body: bytes, ctype: str, now: datetime, timeout: int = 20) -> None:
+    ak, sk, endpoint, bucket = (os.environ[k] for k in R2_KEYS)
+    p = parse.urlsplit(endpoint)
+    if p.scheme != "https" or not p.hostname:
+        raise FetchError("R2 端點必須是 https")
+    path = parse.quote(f"/{bucket}/{key}")
+    amz = now.astimezone(UTC).strftime("%Y%m%dT%H%M%SZ")
+    scope = f"{amz[:8]}/auto/s3/aws4_request"
+    sha = hashlib.sha256(body).hexdigest()
+    signed = {"cache-control": "public, max-age=60", "content-type": ctype, "host": p.netloc,
+              "x-amz-content-sha256": sha, "x-amz-date": amz}
+    names = ";".join(signed)                      # 已照字母排序
+    canonical = "\n".join(["PUT", path, "", *(f"{k}:{v}" for k, v in signed.items()), "", names, sha])
+    to_sign = "\n".join(["AWS4-HMAC-SHA256", amz, scope, hashlib.sha256(canonical.encode()).hexdigest()])
+    k = ("AWS4" + sk).encode()
+    for part in (amz[:8], "auto", "s3", "aws4_request"):
+        k = hmac.new(k, part.encode(), hashlib.sha256).digest()
+    sig = hmac.new(k, to_sign.encode(), hashlib.sha256).hexdigest()
+    headers = {n: v for n, v in signed.items() if n != "host"}
+    headers["Authorization"] = f"AWS4-HMAC-SHA256 Credential={ak}/{scope}, SignedHeaders={names}, Signature={sig}"
+    req = request.Request(f"https://{p.netloc}{path}", data=body, method="PUT", headers=headers)
+    opener = request.build_opener(request.HTTPSHandler(context=_ssl_context()), _NoRedirect())
+    with opener.open(req, timeout=timeout) as r:
+        r.read()
+
+
+def publish_latest(source: str, body: bytes) -> dict:
+    """好內容覆寫 R2 最新檔；沒設金鑰就略過。失敗記 failed（讓整輪告警），不影響已落地的原始檔。永不 raise。"""
+    ent = {"part": "r2"}
+    if not all(os.environ.get(k) for k in R2_KEYS):
+        return {**ent, "status": "skipped"}
+    key, ctype = R2_LATEST[source]
+    for i in (1, 2):
+        try:
+            r2_put(key, body, ctype, datetime.now(UTC))
+            return {**ent, "status": "published", "key": key}
+        except (OSError, FetchError, ValueError) as e:      # URLError／HTTPError 都是 OSError
+            err = f"HTTP {e.code}" if isinstance(e, error.HTTPError) else type(e).__name__
+        if i == 1:
+            time.sleep(2)
+    return {**ent, "status": "failed", "error": f"R2 寫入失敗：{err}"}
 
 
 # ─── 狀態、存檔、心跳 ────────────────────────────────────────────────────────
@@ -494,7 +567,10 @@ def run_source(source: str, now: Optional[datetime] = None) -> int:
                 continue
             if gap and (i or results):
                 time.sleep(gap)
-            results.append(process_part(source, spec, now, state)[0])
+            ent, body = process_part(source, spec, now, state)
+            results.append(ent)
+            if body is not None and source in R2_LATEST:
+                results.append(publish_latest(source, body))
     finally:
         save_state(source, state)
     status, failed, hard = _verdict(source, results, had_cache)

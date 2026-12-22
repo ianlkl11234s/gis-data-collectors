@@ -128,6 +128,7 @@ SOURCES_DOC = {
     "wra_catchment_rain": "gov-misc",
     "office_queues": "gov-misc",
     "yushan_trails": "gov-misc",
+    "wra_river_alert_levels": "gov-misc",
 }
 
 DEPLOYMENT_LABEL = {"pulse_host": "pulse-host", "hicloud_vm": "VM", "disabled": "停用"}

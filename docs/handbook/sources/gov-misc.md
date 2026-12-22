@@ -205,6 +205,9 @@ TDCS M06A 旅次路徑（逐趟，約 134 MB gz／天）：與 `freeway_tdcs` �
 ### yushan_trails
 玉山路線狀態（內政部 `opdadm.moi.gov.tw` 開放資料，JSON，約 18 條路線）。VM 版、只存原始檔；每小時，內容多半不變。
 
+### wra_river_alert_levels
+水利署河川水位站一、二、三級警戒水位（`opendata.wra.gov.tw`，JSON，2026-12-22 實測 200 站）。VM 版；每 6 小時，原始檔歸檔 S3，最新檔放 R2 `live/tw/wra_river_alert_levels/latest.json` 給網站 Monitor 讀。
+
 ### twc_supply_system_monthly
 台水主要供水系統每月供水戶數與供水量（data.gov.tw 152911；`https://www.water.gov.tw/opendata/syst8.csv`，約 141 個系統）（2026-12-01）。
 

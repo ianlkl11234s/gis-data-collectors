@@ -6,7 +6,7 @@ set -u
 SRC=${1:?用法: run_live_archive.sh <source> [秒偏移]}
 OFFSET=${2:-0}
 case "$SRC" in
-  tpe_flights|tymc_trains|wra_catchment_rain|office_queues|yushan_trails) ;;
+  tpe_flights|tymc_trains|wra_catchment_rain|office_queues|yushan_trails|wra_river_alert_levels) ;;
   *) echo "不認得的來源：$SRC" >&2; exit 2 ;;
 esac
 APP_DIR=${TW_LIVE_ARCHIVE_APP_DIR:-/opt/tw-live-archive}

@@ -1,4 +1,4 @@
-"""external/tw_live_archive_vm：5 組「只存原始檔」收集器（離線；fixture 是 2026-12-18 實測回應裁小的樣本）。"""
+"""external/tw_live_archive_vm：6 組「只存原始檔」收集器（離線；fixture 是 2026-12-18 實測回應裁小的樣本）。"""
 import gzip
 import importlib.util
 import json
@@ -553,3 +553,91 @@ def test_wrapper_timeout_covers_worst_case_of_every_simple_source(LA):
         # 最壞 = 全部 part 都跑滿；有整輪預算時再取「預算＋一個 part」（預算只在 part 之間檢查）的較小者
         need = min(worst, budget + max(s.attempts * s.timeout + sum((3, 8)[:s.attempts - 1]) for s in specs)) if budget else worst
         assert limit > need, f"{src}: wrapper {limit}s <= 最壞 {need}s"
+
+
+# ─── 最新檔放 R2（網站 Monitor 讀）───────────────────────────────────────────
+
+ALERT_ROW = {"流域名稱": "淡水河", "水位站名": "橫溪橋", "河川名稱": "橫溪", "一級警戒水位": "25", "二級警戒水位": "", "三級警戒水位": ""}
+
+
+def _alerts(n):
+    return json.dumps([{**ALERT_ROW, "水位站名": f"站{i}"} for i in range(n)], ensure_ascii=False).encode()
+
+
+def _r2_env(LA, monkeypatch):
+    for k, v in zip(LA.R2_KEYS, ("AKIDEXAMPLE", "secretexample", "https://acct.r2.example", "bkt")):
+        monkeypatch.setenv(k, v)
+
+
+def _no_r2_env(LA, monkeypatch):
+    for k in LA.R2_KEYS:
+        monkeypatch.delenv(k, raising=False)
+
+
+def test_alert_levels_published_every_run_even_if_unchanged(LA, monkeypatch):
+    _r2_env(LA, monkeypatch)
+    puts = []
+    monkeypatch.setattr(LA, "r2_put", lambda key, body, ctype, now: puts.append((key, body, ctype)))
+    body = _alerts(200)
+    install(LA, monkeypatch, {urls(LA, "wra_river_alert_levels")[0]: body})
+    for i in range(2):
+        assert LA.run_source("wra_river_alert_levels", NOON + timedelta(hours=i)) == 0
+    assert puts == [("live/tw/wra_river_alert_levels/latest.json", body, "application/json; charset=utf-8")] * 2
+    assert [p["status"] for p in heartbeats(LA, "wra_river_alert_levels", NOON)[1]["parts"]] == ["unchanged", "published"]
+
+
+@pytest.mark.parametrize("bad", [b"", b"<html>blocked</html>", b"[]", _alerts(5), json.dumps([{"x": 1}] * 200).encode()])
+def test_bad_body_never_overwrites_r2(LA, monkeypatch, bad):
+    _r2_env(LA, monkeypatch)
+    monkeypatch.setattr(LA, "r2_put", lambda *a, **k: pytest.fail("壞內容不可寫 R2"))
+    install(LA, monkeypatch, {urls(LA, "wra_river_alert_levels")[0]: bad})
+    assert LA.run_source("wra_river_alert_levels", NOON) == 1
+
+
+def test_r2_failure_fails_run_but_keeps_raw(LA, monkeypatch):
+    _r2_env(LA, monkeypatch)
+    calls = []
+
+    def boom(*a, **k):
+        calls.append(1)
+        raise LA.error.URLError("down")
+    monkeypatch.setattr(LA, "r2_put", boom)
+    install(LA, monkeypatch, {urls(LA, "tpe_flights")[0]: fx("flights.csv")})
+    assert LA.run_source("tpe_flights", NOON) == 1
+    assert len(calls) == 2 and len(raw_files(LA, "tpe_flights", NOON)) == 1
+    assert heartbeats(LA, "tpe_flights", NOON)[0]["parts"][1]["status"] == "failed"
+
+
+def test_without_r2_keys_is_skipped_and_other_sources_untouched(LA, monkeypatch):
+    _no_r2_env(LA, monkeypatch)
+    install(LA, monkeypatch, {urls(LA, "tpe_flights")[0]: fx("flights.csv"), urls(LA, "yushan_trails")[0]: fx("yushan.json")})
+    assert LA.run_source("tpe_flights", NOON) == 0
+    assert heartbeats(LA, "tpe_flights", NOON)[0]["parts"][1]["status"] == "skipped"
+    assert LA.run_source("yushan_trails", NOON) == 0
+    assert len(heartbeats(LA, "yushan_trails", NOON)[0]["parts"]) == 1
+
+
+def test_r2_signature_matches_botocore(LA, monkeypatch):
+    """自寫的 SigV4 要和 botocore 對同一請求算出同一簽章。"""
+    auth = pytest.importorskip("botocore.auth")
+    from botocore.awsrequest import AWSRequest
+    from botocore.credentials import Credentials
+    _r2_env(LA, monkeypatch)
+    seen = {}
+
+    class Opener:
+        def open(self, req, timeout):
+            seen["req"] = req
+            import io
+            return io.BytesIO(b"")
+    monkeypatch.setattr(LA.request, "build_opener", lambda *a: Opener())
+    LA.r2_put("live/tw/x/latest.csv", b"abc", "text/csv; charset=utf-8", NOON)
+    got = seen["req"]
+    assert got.full_url == "https://acct.r2.example/bkt/live/tw/x/latest.csv" and got.get_method() == "PUT"
+    ref = AWSRequest("PUT", got.full_url, data=b"abc", headers={
+        "cache-control": "public, max-age=60", "content-type": "text/csv; charset=utf-8", "host": "acct.r2.example",
+        "x-amz-content-sha256": LA.hashlib.sha256(b"abc").hexdigest(), "x-amz-date": "20261218T040005Z"})
+    ref.context["timestamp"] = "20261218T040005Z"
+    signer = auth.S3SigV4Auth(Credentials("AKIDEXAMPLE", "secretexample"), "s3", "auto")
+    canon = signer.canonical_request(ref)
+    assert got.get_header("Authorization").endswith("Signature=" + signer.signature(signer.string_to_sign(ref, canon), ref))
