@@ -177,7 +177,8 @@ VM 每天只在 05:13 寫字典，所以整個流程要在同一天 05:20 之後
 
 - 每天 05:13 後 `/var/log/activity-sports/daily.log` 有一行 `daily: ok`，接著一行 `routes: ok`，沒有 `記憶體不足`、`FAILED`。
 - `run_report_<日期>.json` 的 `errors` 為空、`activities.total_current` 與前一天相近、`diff.disappeared_needs_review` 不暴增。
-- VM 健康報告（`external/_shared/health_report.py`）登記兩個 target：
+- VM 健康報告（`external/_shared/health_report.py`）登記三個 target：
   - `activity_sports_daily`：看 48 小時；24 小時內有 `daily: FAILED`、`記憶體不足`、`上一輪還在跑` → 黃燈；超過 2880 分鐘（2 天）沒有 `daily: ok` → 紅燈。
   - `activity_sports_gazetteer_backup`：看 8 天；超過 11520 分鐘沒有 `backup: ok` → 紅燈，`backup: FAILED` → 黃燈。
+  - `activity_sports_weekly_notify`：看 8 天；超過 11520 分鐘沒有 `weekly: ok` → 紅燈，`weekly: FAILED`（例如 Slack token 失效）或 `weekly：上一輪還在跑` → 黃燈。備份成功不代表通知成功，所以分開看。
   - 要 **把新版 health_report.py 換上 VM**（`/opt/external-health/`，先 `.bak_<日期>`；不要跑 setup_health.sh，它會重複加 cron）才生效。
