@@ -4,7 +4,7 @@
 > **自動產生，勿手改**；跑 `python3 scripts/gen_handbook_catalog.py` 重產，`--check` 檢查是否最新（CI：`tests/test_handbook_catalog.py`）。
 > 來源：`collectors/registry.py`、`config.py` 的 `_COLLECTOR_TOGGLES`、`config/cross_layer_map.yaml`、`storage/supabase_tables.py` 的 `TABLE_MAP`、`config/realtime_tables.yaml`。要改內容就改這些來源（備註取自 cross_layer_map 的 notes）。
 
-共 129 筆（含排程 task），production 應在跑 112 筆。
+共 128 筆（含排程 task），production 應在跑 112 筆。
 
 欄位說明：
 
@@ -144,4 +144,3 @@
 | `freeway_tdcs` | 政府雜項 | 1 日 | VM | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#freeway_tdcs) | 排程 task（非 registry）；官方只留 35 天 |
 | `freeway_tdcs_m06a` | 政府雜項 | 1 日 | VM | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#freeway_tdcs_m06a) | 排程 task（非 registry）；站主 12-02 決定與五表分包 |
 | `freeway_motc20` | 政府雜項 | 1 日 | VM | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#freeway_motc20) | 排程 task（非 registry）；每 10 分取一檔（可設） |
-| `tfda_drug_shortage` | 政府雜項 | 6 小時 | 停用（VM） | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#tfda_drug_shortage) | 排程 task（非 registry）；只列首頁最近十來則公告，不是完整缺藥清單 |

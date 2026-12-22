@@ -196,6 +196,32 @@ def test_collector_keeps_last_good_section_and_only_errors_when_stale():
     assert "cable" in r["_collector_error"] and len(r["data"]) == 9
 
 
+@pytest.mark.parametrize("exc", [IndexError("x"), zipfile.BadZipFile("not a zip")])
+def test_any_parser_failure_stays_inside_its_section(exc):
+    c = _collector()
+
+    def boom(_now, _old):
+        raise exc
+    c._tsa = boom
+    r = c.collect()
+    assert set(r["section_errors"]) == {"tsa"} and len(r["data"]) == 9
+    assert set(c._r2.puts[0]["sections"]) >= {"tsa", "blood", "gps"}
+
+
+def test_gps_old_history_is_a_failure_when_upstream_stops():
+    from collectors.monitor_signals import MonitorSignalsCollector
+
+    class S:
+        def get(self, _url, timeout):
+            return type("R", (), {"status_code": 404})()
+    c = object.__new__(MonitorSignalsCollector)
+    c._session = S()
+    row = {"cells": 260, "bad": 3}
+    assert c._gps(NOW, {"history": [{"day": "2026-12-20", **row}]})["day"] == "2026-12-20"
+    with pytest.raises(RuntimeError, match="no recent gps"):
+        c._gps(NOW, {"history": [{"day": "2026-12-10", **row}]})
+
+
 def test_registered_disabled_by_default():
     import config
     from collectors.registry import get_entry_by_name

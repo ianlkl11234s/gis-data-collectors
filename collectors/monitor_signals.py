@@ -40,6 +40,7 @@ GPS = "https://gpsjam.org/data/{}-h3_4.csv"
 EVERY_MIN = {"transit": 10, "tsa": 10, "blood": 60, "outage": 360, "cable": 360, "fraud": 180,
              "fuel": 360, "lng": 1440, "talk": 60, "gps": 720}
 GPS_BACKFILL = 14
+GPS_MAX_AGE_DAYS = 4  # 平常晚一到兩天公布
 STALE_FACTOR = 6  # 連續這麼多輪沒成功就讓收集器報錯
 
 
@@ -79,7 +80,7 @@ class MonitorSignalsCollector(BaseCollector):
         for key, (label, path) in M.TRANSIT.items():
             try:
                 out[key] = {"label": label, "alerts": M.parse_transit(self._tdx_json(path), now)}
-            except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+            except Exception as e:  # noqa: BLE001  單一系統壞掉不影響其他系統
                 out[key] = {"label": label, "alerts": None, "error": type(e).__name__}  # null＝沒讀到
         if all(v["alerts"] is None for v in out.values()):
             raise RuntimeError("all transit alerts unreadable")
@@ -132,7 +133,7 @@ class MonitorSignalsCollector(BaseCollector):
         for key, load in jobs.items():
             try:
                 out[key] = load()
-            except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError, IndexError):
+            except Exception:  # noqa: BLE001
                 out[key] = None  # null＝沒讀到
         if all(v is None for v in out.values()):
             raise RuntimeError("no talk source readable")
@@ -153,8 +154,9 @@ class MonitorSignalsCollector(BaseCollector):
             raw = gzip.decompress(r.content) if r.content[:2] == b"\x1f\x8b" else r.content
             history = M.merge_history(history, {"day": day, **M.parse_gps(raw.decode("utf-8"), TAIWAN_H3_R4)})
             time.sleep(1)
-        if not history:
-            raise RuntimeError("no gps days")
+        # 上游停止發布時會一直 404：舊歷史不能讓這段看起來還是新的
+        if not history or history[-1]["day"] < (now - timedelta(days=GPS_MAX_AGE_DAYS)).strftime("%Y-%m-%d"):
+            raise RuntimeError(f"no recent gps day (newest {history[-1]['day'] if history else None})")
         return {**history[-1], "history": history}
 
     def collect(self) -> dict:
@@ -171,7 +173,7 @@ class MonitorSignalsCollector(BaseCollector):
                 continue
             try:
                 body = getattr(self, f"_{key}")(now, old)
-            except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError, RuntimeError) as e:
+            except Exception as e:  # noqa: BLE001  來源改版會丟各種錯（BadZipFile、IndexError…），一段壞掉不可拖垮其他段
                 # 只記類型與簡短訊息，不寫整串 URL
                 errors[key] = f"{type(e).__name__}: {'' if isinstance(e, requests.RequestException) else str(e)[:80]}"
                 self._sections[key] = {**old, "error": errors[key]}
