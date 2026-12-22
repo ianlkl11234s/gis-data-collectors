@@ -58,6 +58,7 @@ Rule ID: archive-deep-270d:{collector}（每個 collector 一條，Prefix={colle
 - 2026-12-04：規則共 111 條（新增 `archive-deep-270d:road_excavation`，前綴 `road_excavation/archives/`，270 天轉 DEEP_ARCHIVE；對應道路挖掘施工 collector，data-collectors #260、gis-platform mig 585）。改前 110 條（11-30 之後另有 3 條由其他工作新增，未記於本節）。改前完整設定備份：[`2026-12-04-before-road-excavation.json`](aws-lifecycle-backups/2026-12-04-before-road-excavation.json)。條數與新增規則依 PR #265 紀錄補登，本次補文件時未重新讀取 AWS 驗證。
 - 2026-12-18：規則共 116 條（新增 `archive-deep-270d:tpe_flights`、`tymc_trains`、`wra_catchment_rain`、`office_queues`、`yushan_trails`，前綴皆為 `{name}/archives/`，270 天轉 DEEP_ARCHIVE；對應 HiCloud VM `external/tw_live_archive_vm/`，data-collectors #297）。改前 111 條，其餘規則 0 變動。改前完整設定備份：[`docs/aws-lifecycle-backups/2026-12-18-before-tw-live-archive.json`](./aws-lifecycle-backups/2026-12-18-before-tw-live-archive.json)
 - 2026-12-22：規則共 117 條（新增 `archive-deep-270d:taoyuan_water_level`，前綴 `taoyuan_water_level/archives/`，270 天轉 DEEP_ARCHIVE；其餘 116 條 0 變動，改前備份 `docs/aws-lifecycle-backups/2026-12-22-before-taoyuan-water-level.json`）。
+- 2026-12-22：規則共 118 條（新增 `archive-deep-270d:colife_pm25`，前綴 `colife_pm25/archives/`，270 天轉 DEEP_ARCHIVE；其餘 117 條 0 變動，改前備份 `docs/aws-lifecycle-backups/2026-12-22-before-colife-pm25.json`）。
 - 讀 270 天以前的歸檔（例如 `scripts/backfill_vessel_watch.py`）要先 restore，見下方 Deep Archive 取回指令。
 
 ---
@@ -71,7 +72,7 @@ Rule ID: archive-deep-270d:{collector}（每個 collector 一條，Prefix={colle
 | `ship_ais/` | ship_ais (AIS 船舶) | 13.94 GB | 3,566 | 大宗 |
 | `aisstream/raw/v1/` | AISStream raw WebSocket NDJSON + manifest | 待首次啟用盤點 | — | **永久冷 archive；不設定 prefix expiration；預設 GLACIER_IR；以 SHA-256 + HEAD 驗證後才清理本地 spool** |
 | `road_excavation/archives/` | road_excavation（道路挖掘施工，HiCloud VM） | 待首次歸檔盤點 | — | 每日 `YYYY-MM-DD.tar.gz`（內容有變才產生，非逐日；今日 −3 天以前才歸檔）；lifecycle `archive-deep-270d:road_excavation`（見上方 2026-12-04 紀錄）；S3 為唯一歷史正本 |
-| `colife_pm25/archives/` | colife_pm25（環境部 PM2.5 微型感測，尚未啟用） | 估計約 35 MB／日（單輪 gzip 0.25 MB × 144） | — | 每日 `YYYY-MM-DD.tar.gz`；lifecycle `archive-deep-270d:colife_pm25` **待加**（啟用時補）；S3 為唯一歷史正本 |
+| `colife_pm25/archives/` | colife_pm25（環境部 PM2.5 微型感測，pulse-host，2026-12-22 啟用） | 估計約 35 MB／日（單輪 gzip 0.25 MB × 144） | — | 每日 `YYYY-MM-DD.tar.gz`；lifecycle `archive-deep-270d:colife_pm25`；S3 為唯一歷史正本 |
 | `tpe_flights/archives/`、`tymc_trains/archives/`、`wra_catchment_rain/archives/`、`office_queues/archives/`、`yushan_trails/archives/` | 即時資料只存原始檔（HiCloud VM `external/tw_live_archive_vm/`，2026-12-18 部署） | 部署後首次歸檔盤點（估計合計約 15 MB／日，其中航班約 12 MB） | — | 每日 `YYYY-MM-DD.tar.gz`（內含 `*.gz` 原始檔＋`heartbeat.jsonl`；今日以前才歸檔，本機只留 1 天）；`office_queues` 只有週一到週五。lifecycle `archive-deep-270d:{name}` 五條已建立（見上方 2026-12-18 紀錄）；S3 為唯一歷史正本 |
 | `taoyuan_water_level/archives/` | taoyuan_water_level（桃園市自建水位站，pulse-host，2026-12-22 啟用） | 待首次歸檔盤點 | — | 每日 `YYYY-MM-DD.tar.gz`；lifecycle `archive-deep-270d:taoyuan_water_level`；DB 只留 30 天，S3 為永久正本 |
 | `ski-snow/jp/v1/` | jp_ski_snow（日本雪場現在雪況，`JP_SKI_SNOW` 預設 off，尚未啟用） | 啟用後盤點 | — | `latest.json`（每日覆寫）與 `daily/YYYYMMDD.json`（immutable，已存在不覆寫），皆 STANDARD；同 key 在 R2 另有發布副本，S3 為正本。**目前無 lifecycle 規則**，檔案極小（約數百 KB／日）；啟用前如需歸檔天數要另補規則（AWS 變更須使用者拍板）。合約見 `docs/JMA_RASTER_CONTRACT.md` |

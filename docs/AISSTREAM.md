@@ -30,6 +30,7 @@
 - 使用 `websockets.sync.client`（`websockets>=16`）實際協商 RFC7692 per-message deflate，並支援 bytes → UTF-8 decode；socket open 不視為 healthy，需收到 subscription confirmation 或第一筆合法 AIS event。
 - `PositionReport.Timestamp` 是 AIS UTC second（0–59），完整 `MetaData.time_utc` 優先，缺少時回退 collector received time，絕不當 Unix epoch。
 - 連線中斷使用 full jitter exponential backoff（1 秒至 `AISSTREAM_RECONNECT_MAX_SECONDS`）。
+- 連線正常但 `AISSTREAM_IDLE_RECONNECT_SECONDS`（預設 900 秒）沒有任何訊息就記 warning 並重連；等待期間照常寫 DB、輪替 spool、回報 health。
 - bounded queue 避免 DB 壅塞拖垮 socket；queue 滿時 raw event 仍先留在 local spool。
 - local spool 每 `AISSTREAM_SPOOL_ROTATE_MINUTES` 分鐘轉 gzip NDJSON。
 - DB 寫入使用既有 `SupabaseWriter` connection pool，不建立長期 Supavisor session。
