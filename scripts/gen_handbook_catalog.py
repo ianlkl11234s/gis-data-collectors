@@ -97,6 +97,7 @@ SOURCES_DOC = {
     "jma_seasonal": "jma-global", "jma_lightning": "jma-global",
     "jma_forecast": "jma-global", "env_jp_wbgt": "jma-global", "jma_ocean_env": "jma-global",
     "water_outage": "water-env",
+    "taoyuan_water_level": "water-env",
     "metoffice_warnings": "jma-global", "metoffice_obs": "jma-global",
     # 網路健康
     "cloudflare_radar": "internet-health", "ioda_internet_health": "internet-health",
