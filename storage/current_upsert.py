@@ -52,7 +52,8 @@ def build_current_upsert_sql(
 ) -> str:
     """回傳 `INSERT ... VALUES %s ON CONFLICT (key) DO UPDATE ...`（交給 bulk.execute_values）。"""
     cols = list(columns)
-    update_set = ','.join(f'{c}=EXCLUDED.{c}' for c in cols if c != key)
+    keys = key.split(',')
+    update_set = ','.join(f'{c}=EXCLUDED.{c}' for c in cols if c not in keys)
     if touch_updated_at:
         update_set += ',updated_at=now()'
     col_names = ','.join(cols)
@@ -61,6 +62,8 @@ def build_current_upsert_sql(
         return f"INSERT INTO {table} ({col_names}) VALUES %s ON CONFLICT ({key}) DO UPDATE SET {update_set}"
 
     validate_skip_config(skip_unchanged, prune_by=prune_by)
+    if len(keys) > 1:
+        raise ValueError(f'{table}: current_skip_unchanged 不支援複合鍵')
     ts = skip_unchanged.get('ts_col', 'collected_at')
     ignore = set(skip_unchanged.get('ignore_cols', ())) | {key, ts}
     compare = [c for c in cols if c not in ignore]

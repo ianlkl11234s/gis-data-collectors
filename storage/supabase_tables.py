@@ -4,10 +4,10 @@
 SupabaseWriter class 拆出，讓 writer 專注在寫入邏輯、設定集中管理。
 
 配置欄位：
-- history: 歷史（append-only / 分區）表名
+- history: 歷史（append-only / 分區）表名；省略＝只寫 current
 - columns: history INSERT 欄位順序
 - current: 最新狀態表名（可選）
-- current_key: current 表的唯一鍵（配合 UPSERT）
+- current_key: current 表的唯一鍵（配合 UPSERT）；複合鍵寫 'a,b'（不支援 current_skip_unchanged）
 - current_columns: current 欄位順序（可選，省略則同 columns）
 - upsert_key: history 表的唯一鍵（ON CONFLICT 使用）
 - upsert_strategy: 'do_nothing' 則 ON CONFLICT DO NOTHING
@@ -337,6 +337,16 @@ TABLE_MAP = {
         'columns': [
             'device_id', 'source', 'site_name', 'area', 'app',
             'pm25', 'pm10', 'pm1', 'temperature', 'humidity',
+            'observed_at', 'collected_at', 'geom',
+        ],
+        'upstream_time_col': 'observed_at',
+    },
+    'colife_pm25': {
+        # 只有 current（沒有 history：歷史在 S3 colife_pm25/archives/）；複合鍵 (source, device_id)
+        'current': 'live.micro_sensor_current',
+        'current_key': 'source,device_id',
+        'columns': [
+            'source', 'device_id', 'device_name', 'site_name', 'area', 'pm25',
             'observed_at', 'collected_at', 'geom',
         ],
         'upstream_time_col': 'observed_at',

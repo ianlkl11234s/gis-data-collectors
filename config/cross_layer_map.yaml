@@ -525,14 +525,24 @@ air_quality_imagery:
   critical: false
 
 air_quality_microsensors:
-  label: 空品微型感測器
-  enabled: true
+  label: 空品微型感測器（LASS，已停用）
+  enabled: false
   deployment: pulse_host
-  known_issue: 上游 LASS 整份資料自 2026-09-01 停更，收集器照設計不寫入（COL-MICRO-1）；上游恢復後這列自動消失
+  notes: 2026-12-22 停用：上游 2026-09-01 起停更、前端已下架，改收 colife_pm25。類別保留（taichung_microsensors、colife_pm25 繼承）。
   expected_interval_min: 5
   supabase_tables: [live.micro_sensor_readings]
   s3_prefixes:
     - {prefix: air_quality_microsensors/archives/, expected_daily: false}
+  critical: false
+
+colife_pm25:
+  label: 民生公共物聯網 PM2.5 微型感測
+  enabled: false          # 套 gis-platform mig 595 後才開
+  deployment: pulse_host
+  expected_interval_min: 10
+  supabase_tables: [live.micro_sensor_current]
+  s3_prefixes:
+    - {prefix: colife_pm25/archives/, expected_daily: false}
   critical: false
 
 taichung_microsensors:

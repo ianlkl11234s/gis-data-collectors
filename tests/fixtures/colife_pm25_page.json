@@ -1,0 +1,177 @@
+{
+ "value": [
+  {
+   "@iot.id": 1,
+   "Thing": {
+    "properties": {
+     "area": "觀音工業區",
+     "city": "桃園市",
+     "areaType": "工業區",
+     "township": "觀音區",
+     "authority": "環境部",
+     "stationID": "10599081243",
+     "deviceName": "TW250104A0104297",
+     "stationName": "智慧城鄉空品微型感測器-10599081243"
+    },
+    "Locations": [
+     {
+      "location": {
+       "type": "Point",
+       "coordinates": [
+        121.1173,
+        25.051176
+       ]
+      }
+     }
+    ]
+   },
+   "Observations": [
+    {
+     "phenomenonTime": "2026-12-22T06:00:20Z",
+     "result": 8.47
+    }
+   ]
+  },
+  {
+   "@iot.id": 4,
+   "Thing": {
+    "properties": {
+     "area": "觀音工業區",
+     "city": "桃園市",
+     "areaType": "工業區",
+     "township": "觀音區",
+     "authority": "環境部",
+     "stationID": "10599159275",
+     "deviceName": "TW250104A0104276",
+     "stationName": "智慧城鄉空品微型感測器-10599159275"
+    },
+    "Locations": [
+     {
+      "location": {
+       "type": "Point",
+       "coordinates": [
+        121.12881,
+        25.058472
+       ]
+      }
+     }
+    ]
+   },
+   "Observations": [
+    {
+     "phenomenonTime": "2026-12-22T05:59:49Z",
+     "result": 5.48
+    }
+   ]
+  },
+  {
+   "@iot.id": 21001,
+   "Thing": {
+    "properties": {
+     "city": "臺中市",
+     "authority": "環境部",
+     "stationID": "11674611569",
+     "deviceName": "TC0062",
+     "stationName": "智慧城鄉空品微型感測器-11674611569"
+    },
+    "Locations": [
+     {
+      "location": {
+       "type": "Point",
+       "coordinates": [
+        120.61003,
+        24.167934
+       ]
+      }
+     }
+    ]
+   },
+   "Observations": [
+    {
+     "phenomenonTime": "2026-12-22T06:03:05Z",
+     "result": 8.91
+    }
+   ]
+  },
+  {
+   "@iot.id": 295,
+   "Thing": {
+    "properties": {
+     "city": "桃園市",
+     "authority": "環境部",
+     "stationID": "10610864614",
+     "deviceName": "TW250104A0104270",
+     "stationName": "智慧城鄉空品微型感測器-10610864614"
+    },
+    "Locations": [
+     {
+      "location": {
+       "type": "Point",
+       "coordinates": [
+        121.12672,
+        25.067427
+       ]
+      }
+     }
+    ]
+   },
+   "Observations": []
+  },
+  {
+   "@iot.id": 6229,
+   "Thing": {
+    "properties": {
+     "area": "測站比對",
+     "city": "基隆市",
+     "areaType": "特殊區(測站比對)",
+     "township": "七堵區",
+     "authority": "環境部",
+     "stationID": "11113185843",
+     "deviceName": "TW020201D0506778",
+     "stationName": "智慧城鄉空品微型感測器-11113185843"
+    },
+    "Locations": [
+     {
+      "location": {
+       "type": "Point",
+       "coordinates": [
+        25.084314,
+        121.69854
+       ]
+      }
+     }
+    ]
+   },
+   "Observations": []
+  },
+  {
+   "@iot.id": 27106,
+   "Thing": {
+    "properties": {
+     "city": "臺中市",
+     "authority": "環境部",
+     "stationID": "12128306316",
+     "deviceName": "TC1512",
+     "stationName": "智慧城鄉空品微型感測器-12128306316"
+    },
+    "Locations": [
+     {
+      "location": {
+       "type": "Point",
+       "coordinates": [
+        120.72427,
+        24.32253
+       ]
+      }
+     }
+    ]
+   },
+   "Observations": [
+    {
+     "phenomenonTime": "2026-12-22T05:59:38Z",
+     "result": 531.37
+    }
+   ]
+  }
+ ]
+}

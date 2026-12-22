@@ -123,7 +123,8 @@ tables:
   - {schema: live, table: air_quality_observations,  label: 空品觀測歷史, time_column: collected_at, owner_collector: air_quality, expected_interval_min: 60, critical: false}
   - {schema: live, table: air_quality_current,       label: 空品即時, time_column: observed_at,  owner_collector: air_quality, expected_interval_min: 60, critical: false}
   - {schema: live, table: aqi_imagery_frames,        label: 空品影像影格, time_column: observed_at,  owner_collector: air_quality_imagery, expected_interval_min: 60, critical: false}
-  - {schema: live, table: micro_sensor_readings,     label: 空品微型感測器, time_column: collected_at, owner_collector: air_quality_microsensors, expected_interval_min: 5, critical: false}
+  - {schema: live, table: micro_sensor_readings,     label: 空品微型感測器, time_column: collected_at, owner_collector: taichung_microsensors, expected_interval_min: 10, critical: false}
+  - {schema: live, table: micro_sensor_current,      label: PM2.5 微型感測即時, time_column: observed_at, owner_collector: colife_pm25, expected_interval_min: 10, critical: false}
 
   # ── 水利 ────────────────────────────────
   - {schema: live, table: reservoir_status,          label: 水庫水情, time_column: snapshot_at,  owner_collector: water_reservoir, expected_interval_min: 60, critical: false}
