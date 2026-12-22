@@ -619,7 +619,7 @@ wra_drought_alert:
 
 water_outage:
   label: 台水停水公告
-  enabled: false  # 待 gis-platform mig 593 套用、WATER_OUTAGE_ENABLED=true
+  enabled: true  # 2026-12-22 mig 593 套用、WATER_OUTAGE_ENABLED=true、部署 45a6a89
   deployment: pulse_host
   expected_interval_min: 60
   supabase_tables: [live.water_outage_hourly]
