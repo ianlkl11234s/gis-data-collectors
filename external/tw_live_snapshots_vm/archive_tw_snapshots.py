@@ -25,7 +25,7 @@ from dotenv import load_dotenv
 APP_DIR = Path(__file__).resolve().parent
 load_dotenv(APP_DIR / ".env")
 
-COLLECTORS = ("cdc_dengue_cluster", "motcmpb_nav_notices")
+COLLECTORS = ("cdc_dengue_cluster", "motcmpb_nav_notices", "tfda_drug_shortage")
 COLLECTOR = COLLECTORS[0]  # archive_one_day 讀全域 COLLECTOR，main() 逐一切換
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/var/lib/tw-live-snapshots/data"))
 BUCKET = os.environ.get("S3_BUCKET")

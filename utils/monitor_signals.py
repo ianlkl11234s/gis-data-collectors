@@ -182,3 +182,89 @@ def merge_history(old: list[dict] | None, row: dict) -> list[dict]:
     days = {r["day"]: r for r in old or []}
     days[row["day"]] = row
     return [days[d] for d in sorted(days)][-HISTORY_DAYS:]
+
+
+# ── 第二批：油價、大家在關心什麼、松山機場、GPS 干擾、天然氣進口 ──
+def parse_fuel(xml: str) -> dict:
+    """中油零售牌價；只取一般加油站的汽柴油。"""
+    prices, effective = {}, None
+    for row in re.findall(r"<tbTable\b.*?</tbTable>", xml, re.S):
+        f = dict(re.findall(r"<([^\s<>/]+)>([^<]*)</\1>", row))
+        name = {"92無鉛汽油": "92", "95無鉛汽油": "95", "98無鉛汽油": "98", "超級柴油": "柴油"}.get(f.get("產品名稱", "").strip())
+        if name and f.get("型別名稱", "").strip() == "汽柴油零售" and name not in prices:
+            prices[name] = float(f["參考牌價"])
+            effective = max(effective or "", f["牌價生效時間"][:10])
+    if set(prices) != {"92", "95", "98", "柴油"} or not all(5 < p < 100 for p in prices.values()):
+        raise ValueError(f"fuel prices incomplete: {sorted(prices)}")
+    return {"day": effective, "prices": prices}
+
+
+_SKIP_PAGE = re.compile(r"^(Special|Wikipedia|Portal|Help|File|Category|Template|User|特殊|維基百科|首頁|首页|Main_Page)\b|^[^:]{2,12}:(搜[尋索]|首[頁页])|^(Main_Page|-)$")
+
+
+def parse_wiki(doc: dict) -> dict:
+    it = doc["items"][0]
+    top = [{"title": a["article"].replace("_", " ")[:40], "views": a["views_ceil"]} for a in it["articles"]
+           if a["project"] == "zh.wikipedia" and not _SKIP_PAGE.search(a["article"])]
+    if not top:
+        raise ValueError("no wiki articles")
+    return {"day": f"{it['year']}-{it['month']}-{it['day']}", "top": top[:8]}
+
+
+COFACTS_QUERY = """{ ListArticles(filter:{replyRequestCount:{GTE:2},hasArticleReplyWithMorePositiveFeedback:true,
+createdAt:{GTE:"now-7d"}},orderBy:[{replyRequestCount:DESC}],first:20){ edges{ node{ id text replyRequestCount
+articleReplies(status:NORMAL){ reply{type} positiveFeedbackCount negativeFeedbackCount } } } } }"""
+
+
+def parse_cofacts(doc: dict) -> list[dict]:
+    """只列已有人查核為「不實」且正評較多的；去掉網址、帳號、電話，免得替詐騙訊息打廣告。"""
+    out = []
+    for e in doc["data"]["ListArticles"]["edges"]:
+        n = e["node"]
+        if not any(r["reply"]["type"] == "RUMOR" and r["positiveFeedbackCount"] > r["negativeFeedbackCount"] for r in n["articleReplies"]):
+            continue
+        text = re.sub(r"https?://\S+|\S*@\S+|\+?\d[\d\- ]{7,}\d|(?i:line)\s*(?i:id)?\s*[:：]\s*\S+", " ", n["text"] or "")
+        text = re.sub(r"\s+", " ", text).strip()
+        if len(text) >= 8:
+            out.append({"text": text[:36], "asked": n["replyRequestCount"], "id": n["id"]})
+    return out[:5]
+
+
+def parse_songshan(doc: list, now: datetime) -> dict:
+    """未來 3 小時表訂起降；算法和網站的桃機相同（晚 15 分鐘以上才算延誤、共掛班號會重複算）。"""
+    d = doc[0]
+    rows = []
+    for key, p in (("FIDSDeparture", "Departure"), ("FIDSArrival", "Arrival")):
+        for r in d[key]:
+            at = _time(r.get(f"Schedule{p}Time"))
+            if at:
+                rows.append((p, r["AirlineID"] + r["FlightNumber"], at, _time(r.get(f"Estimated{p}Time")), str(r.get(f"{p}Remark") or "")))
+    if not any(r[2].date() == now.date() for r in rows):
+        raise ValueError("no flights scheduled today")
+    soon = {r[:3]: r for r in rows if now <= r[2] < now + timedelta(hours=3) and not re.search("已飛|出發|抵達", r[4])}.values()
+    valid = [r for r in soon if r[3] and not re.search("取消|停飛|未定", r[4])]
+    return {"total": len(soon), "valid": len(valid), "cancelled": sum(bool(re.search("取消|停飛", r[4])) for r in soon),
+            "delayed": sum(r[3] - r[2] >= timedelta(minutes=15) for r in valid)}
+
+
+def parse_gps(text: str, cells: frozenset) -> dict:
+    """GPSJAM 日檔 → 台灣周邊有多少格受干擾。至少 10 架次、超過 2% 導航精度變差才算（GPSJAM 的黃色門檻）。"""
+    seen = bad = 0
+    for r in csv.DictReader(io.StringIO(text)):
+        if r["hex"] not in cells:
+            continue
+        good, worse = int(r["count_good_aircraft"]), int(r["count_bad_aircraft"])
+        if good + worse >= 10:
+            seen += 1
+            bad += worse / (good + worse) > 0.02
+    if seen < 50:
+        raise ValueError(f"only {seen} cells with traffic")
+    return {"cells": seen, "bad": bad}
+
+
+def parse_lng(text: str) -> dict:
+    """能源署液化天然氣月進口量（千公噸）。"""
+    rows = {r["日期(年/月)"]: r["液化天然氣進口量合計(數值)"] for r in csv.DictReader(io.StringIO(text.lstrip("\ufeff"))) if r.get("日期(年/月)")}
+    month = max(rows)
+    last_year = rows.get(str(int(month) - 100))
+    return {"month": f"{month[:4]}-{month[4:]}", "kt": float(rows[month]), "kt_last_year": float(last_year) if last_year else None}

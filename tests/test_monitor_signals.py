@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from utils import monitor_signals as M
+from utils import tw_live_snapshots as T
 
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=M.TAIPEI)
 
@@ -92,6 +93,68 @@ def test_fraud_day_is_taiwan_day_and_history_replaces_same_day():
     assert len(M.merge_history([{"day": f"2026-{m:02d}-{d:02d}"} for m in (9, 10, 11) for d in range(1, 29)], {"day": "2026-12-01"})) == 60
 
 
+def _fuel(names):
+    return "".join(f'<tbTable a="1"><型別名稱>汽柴油零售</型別名稱><產品名稱>{n}</產品名稱><參考牌價>3{i}.5000</參考牌價>'
+                   "<牌價生效時間>2026-12-21T00:00:00+08:00</牌價生效時間></tbTable>" for i, n in enumerate(names))
+
+
+def test_fuel():
+    d = M.parse_fuel(_fuel(["98無鉛汽油", "95無鉛汽油", "92無鉛汽油", "超級柴油", "95E3酒精汽油"]))
+    assert d == {"day": "2026-12-21", "prices": {"98": 30.5, "95": 31.5, "92": 32.5, "柴油": 33.5}}
+    with pytest.raises(ValueError):
+        M.parse_fuel(_fuel(["95無鉛汽油"]))
+
+
+def test_drug_news_keeps_only_open_shortages():
+    row = "<li><span>{}</span><span>{}</span><a>{}</a></li>"
+    html = (row.format("2026/12/15", "西藥", "因「甲 口服劑型」短缺，徵求有意願供應之廠商")
+            + row.format("2026/10/27", "西藥", "因「乙」短缺啟動公開徵求，公告已徵得有意願供應之廠商及相關資訊")
+            + row.format("2026/12/16", "醫材", "「導管」徵求有意願供應之廠商"))
+    assert T.drug_shortages(html) == {"newest": "2026-12-16", "shortages": [{"day": "2026-12-15", "drug": "甲 口服劑型"}]}
+    with pytest.raises(ValueError):
+        T.drug_shortages("<p>維護中</p>")
+
+
+def test_wiki_skips_system_pages():
+    a = [("Wikipedia:首页", "zh.wikipedia"), ("Special:Search", "zh.wikipedia"), ("Main_Page", "en.wikipedia"), ("復仇者聯盟：末日崛起", "zh.wikipedia"), ("某_(電影)", "zh.wikipedia")]
+    d = M.parse_wiki({"items": [{"year": "2026", "month": "12", "day": "20", "articles": [{"article": t, "project": p, "views_ceil": 100} for t, p in a]}]})
+    assert (d["day"], [x["title"] for x in d["top"]]) == ("2026-12-20", ["復仇者聯盟：末日崛起", "某 (電影)"])
+
+
+def test_cofacts_only_debunked_and_strips_contacts():
+    def node(text, kind="RUMOR", up=2, down=0):
+        return {"node": {"id": "x", "text": text, "replyRequestCount": 5,
+                         "articleReplies": [{"reply": {"type": kind}, "positiveFeedbackCount": up, "negativeFeedbackCount": down}]}}
+    got = M.parse_cofacts({"data": {"ListArticles": {"edges": [
+        node("普發現金一萬元線上登記 https://bad.example/x LINE ID：@304typsx 0912-345-678 快點"), node("這是意見不是謠言喔喔", "OPINIONATED"),
+        node("查核評價不佳的一則訊息", up=1, down=3), node("https://bad.example")]}}})
+    assert [g["text"] for g in got] == ["普發現金一萬元線上登記 快點"]
+
+
+def test_songshan_window():
+    def dep(no, sched, est, remark):
+        return {"AirlineID": "AE", "FlightNumber": no, "ScheduleDepartureTime": sched, "EstimatedDepartureTime": est, "DepartureRemark": remark}
+    doc = [{"FIDSArrival": [], "FIDSDeparture": [
+        dep("1", "2026-12-22T13:00", "2026-12-22T13:20", "時間更改"), dep("2", "2026-12-22T14:00", "2026-12-22T14:00", "準時"),
+        dep("3", "2026-12-22T14:30", None, "取消"), dep("4", "2026-12-22T12:10", "2026-12-22T12:10", "已飛"), dep("5", "2026-12-22T18:00", "2026-12-22T18:00", "準時")]}]
+    assert M.parse_songshan(doc, NOW) == {"total": 3, "valid": 2, "cancelled": 1, "delayed": 1}
+    with pytest.raises(ValueError):
+        M.parse_songshan(doc, NOW + timedelta(days=1))
+
+
+def test_gps_needs_enough_cells():
+    cells = frozenset(f"c{i}" for i in range(60))
+    text = "hex,count_good_aircraft,count_bad_aircraft\n" + "".join(f"c{i},{90 if i < 3 else 100},{10 if i < 3 else 0}\n" for i in range(60)) + "zz,0,99\nc1x,1,1\n"
+    assert M.parse_gps(text, cells) == {"cells": 60, "bad": 3}
+    with pytest.raises(ValueError):
+        M.parse_gps(text, frozenset({"c1"}))
+
+
+def test_lng():
+    d = M.parse_lng("日期(年/月),單位,液化天然氣進口量合計(數值)\n202510,千公噸,2100\n202610,千公噸,1932.8\n")
+    assert d == {"month": "2026-10", "kt": 1932.8, "kt_last_year": 2100.0}
+
+
 class _R2:
     def __init__(self, saved=None):
         self.saved, self.puts = saved, []
@@ -130,7 +193,7 @@ def test_collector_keeps_last_good_section_and_only_errors_when_stale():
     assert c.collect()["refreshed"] == []  # 還沒到期的段不重抓
 
     r = _collector(None, fail={"cable"}).collect()  # 從沒成功過 → 報錯，但其他段照樣留在 data
-    assert "cable" in r["_collector_error"] and len(r["data"]) == 4
+    assert "cable" in r["_collector_error"] and len(r["data"]) == 9
 
 
 def test_registered_disabled_by_default():

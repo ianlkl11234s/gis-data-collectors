@@ -304,3 +304,21 @@ def content_hash(fc: dict, volatile=("retrieved_at", "snapshot_at")) -> str:
     import hashlib
     feats = [{"g": f["geometry"], "p": {k: v for k, v in f["properties"].items() if k not in volatile}} for f in fc["features"]]
     return hashlib.sha256(json.dumps(feats, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+# ─── 食藥署藥品供應平台：缺藥徵求公告（監看模式用；擋境外 IP）───
+DRUG_URL = "https://dsms.fda.gov.tw/"
+
+
+def drug_shortages(page: str) -> dict:
+    """首頁最新消息 → 西藥短缺、還在徵求供應的公告。首頁只列最近十來則，不是完整缺藥清單。"""
+    import html
+    text = re.sub(r"(?s)<(script|style)\b.*?</\1>", "", page)
+    lines = [x for x in (html.unescape(p).strip() for p in re.split(r"<[^>]+>", text)) if x]
+    news = [(lines[i].replace("/", "-"), lines[i + 1], lines[i + 2]) for i in range(len(lines) - 2)
+            if re.fullmatch(r"\d{4}/\d{2}/\d{2}", lines[i])]
+    if not news:
+        raise ValueError("drug news not found")
+    short = [{"day": d, "drug": m.group(1)[:80]} for d, kind, title in news
+             if kind == "西藥" and (m := re.search(r"因「(.+?)」短缺，徵求", title))]
+    return {"newest": max(n[0] for n in news), "shortages": sorted(short, key=lambda x: x["day"], reverse=True)}

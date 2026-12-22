@@ -1,14 +1,16 @@
 """監看模式公開訊號 → R2 `live/tw/monitor_signals/latest.json`（不寫 Supabase）。
 
-一檔五段：transit（台鐵、高鐵、四捷運、船班通阻）、blood（血液庫存）、outage（台電計畫停電）、
-cable（海纜障礙）、fraud（165 詐騙）。各段頻率不同、各自成敗：某段失敗時保留上次內容與
+每段一個主題：transit（台鐵、高鐵、四捷運、船班通阻）、tsa（松山機場）、blood（血液庫存）、
+outage（台電計畫停電）、fuel（油價）、lng（天然氣進口）、cable（海纜障礙）、
+fraud（165 詐騙）、talk（大家在關心什麼，測試中）、gps（GPS 干擾）。各段頻率不同、各自成敗：某段失敗時保留上次內容與
 原本的 retrieved_at，並記 error；前端看 retrieved_at 判斷「無法判斷」，不可當成沒事。
 
-歷史：outage、fraud 每日一筆，隨檔保留 60 天供「跟平常比」；永久正本是本機 JSON → S3 archives。
+歷史：outage、fraud、fuel、gps 每日一筆，隨檔保留 60 天供「跟平常比」；永久正本是本機 JSON → S3 archives。
 重啟後從 R2 讀回上次的檔接續；讀不到 R2 就 raise，避免把累積的歷史蓋掉。
 """
 from __future__ import annotations
 
+import gzip
 import time
 from datetime import datetime, timedelta
 
@@ -19,6 +21,7 @@ from collectors.base import BaseCollector, TAIPEI_TZ
 from storage.r2 import get_r2_storage
 from utils import monitor_signals as M
 from utils.auth import TDXAuth
+from utils.taiwan_h3_r4 import TAIWAN_H3_R4
 from utils.tdx_session import TDXSession
 
 R2_KEY = "live/tw/monitor_signals/latest.json"
@@ -28,8 +31,15 @@ URLS = {
     "blood": "https://www.blood.org.tw/",
     "outage": "https://service.taipower.com.tw/data/opendata/apply/file/d077004/001.zip",
     "cable": "https://moda.gov.tw/major-policies/subseacable/fault/1749",
+    "fuel": "https://vipmbr.cpc.com.tw/CPCSTN/ListPriceWebService.asmx/getCPCMainProdListPrice",
+    "lng": "https://www.moeaea.gov.tw/ECW/populace/opendata/wHandOpenData_File.ashx?set_id=239",
+    "cofacts": "https://api.cofacts.tw/graphql",
 }
-EVERY_MIN = {"transit": 10, "blood": 60, "outage": 360, "cable": 360, "fraud": 180}
+WIKI = "https://wikimedia.org/api/rest_v1/metrics/pageviews/top-per-country/TW/all-access/"
+GPS = "https://gpsjam.org/data/{}-h3_4.csv"
+EVERY_MIN = {"transit": 10, "tsa": 10, "blood": 60, "outage": 360, "cable": 360, "fraud": 180,
+             "fuel": 360, "lng": 1440, "talk": 60, "gps": 720}
+GPS_BACKFILL = 14
 STALE_FACTOR = 6  # 連續這麼多輪沒成功就讓收集器報錯
 
 
@@ -52,20 +62,23 @@ class MonitorSignalsCollector(BaseCollector):
         r.raise_for_status()
         return r
 
+    def _tdx_json(self, path: str):
+        root = config.TDX_API_BASE.split("/api/basic")[0] + "/api/basic"
+        for wait in (1.5, 5):  # 連著打會被 TDX 擋（2026-12-22 實測），隔開並重試一次
+            time.sleep(wait)
+            r = self._tdx.get(root + path, headers=self._auth.get_auth_header(), params={"$format": "JSON"},
+                              timeout=config.REQUEST_TIMEOUT)
+            if r.ok:
+                break
+        r.raise_for_status()
+        return r.json()
+
     # ── 各段：回傳要存的內容 ──
     def _transit(self, now, _old):
-        root = config.TDX_API_BASE.split("/api/basic")[0] + "/api/basic"
         out = {}
         for key, (label, path) in M.TRANSIT.items():
             try:
-                for wait in (1.5, 5):  # 連著打會被 TDX 擋（2026-12-22 實測），隔開並重試一次
-                    time.sleep(wait)
-                    r = self._tdx.get(root + path, headers=self._auth.get_auth_header(), params={"$format": "JSON"},
-                                      timeout=config.REQUEST_TIMEOUT)
-                    if r.ok:
-                        break
-                r.raise_for_status()
-                out[key] = {"label": label, "alerts": M.parse_transit(r.json(), now)}
+                out[key] = {"label": label, "alerts": M.parse_transit(self._tdx_json(path), now)}
             except (requests.RequestException, ValueError, KeyError, TypeError) as e:
                 out[key] = {"label": label, "alerts": None, "error": type(e).__name__}  # null＝沒讀到
         if all(v["alerts"] is None for v in out.values()):
@@ -91,6 +104,58 @@ class MonitorSignalsCollector(BaseCollector):
         d = M.parse_fraud(self._get(FRAUD + "GetDailyFraudMethodRanking").json(), self._get(FRAUD + "GetDailyCityFraudData").json())
         row = {k: d[k] for k in ("day", "cases", "loss_wan")}
         return {**d, "history": M.merge_history(old.get("history"), row)}
+
+    def _tsa(self, now, _old):
+        return M.parse_songshan(self._tdx_json("/v2/Air/FIDS/Airport/TSA"), now)
+
+    def _fuel(self, _now, old):
+        d = M.parse_fuel(self._get(URLS["fuel"]).content.decode("utf-8"))
+        return {**d, "history": M.merge_history(old.get("history"), {"day": d["day"], **d["prices"]})}
+
+    def _lng(self, _now, _old):
+        return M.parse_lng(self._get(URLS["lng"]).content.decode("utf-8-sig"))
+
+    def _talk(self, now, _old):
+        """兩個來源各自成敗；都讀不到才算失敗。維基的台灣排行約兩天後才公布。
+
+        不收 Google 熱搜：2026-12-22 實測含點名真人的未查證傳聞，不適合照登。
+        """
+        def cofacts():
+            r = self._session.post(URLS["cofacts"], json={"query": M.COFACTS_QUERY}, timeout=config.REQUEST_TIMEOUT)
+            r.raise_for_status()
+            return M.parse_cofacts(r.json())
+        jobs = {
+            "wiki": lambda: M.parse_wiki(self._get(WIKI + (now - timedelta(days=2)).strftime("%Y/%m/%d")).json()),
+            "rumors": cofacts,
+        }
+        out = {}
+        for key, load in jobs.items():
+            try:
+                out[key] = load()
+            except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError, IndexError):
+                out[key] = None  # null＝沒讀到
+        if all(v is None for v in out.values()):
+            raise RuntimeError("no talk source readable")
+        return out
+
+    def _gps(self, now, old):
+        """日檔約隔天公布。首次往回補 14 天，之後每輪只抓缺的日子。"""
+        history = old.get("history") or []
+        have = {r["day"] for r in history}
+        for back in range(1, GPS_BACKFILL + 1):
+            day = (now - timedelta(days=back)).strftime("%Y-%m-%d")
+            if day in have:
+                continue
+            r = self._session.get(GPS.format(day), timeout=config.REQUEST_TIMEOUT)
+            if r.status_code == 404:  # 還沒公布，或那天本來就沒有
+                continue
+            r.raise_for_status()
+            raw = gzip.decompress(r.content) if r.content[:2] == b"\x1f\x8b" else r.content
+            history = M.merge_history(history, {"day": day, **M.parse_gps(raw.decode("utf-8"), TAIWAN_H3_R4)})
+            time.sleep(1)
+        if not history:
+            raise RuntimeError("no gps days")
+        return {**history[-1], "history": history}
 
     def collect(self) -> dict:
         now = datetime.now(TAIPEI_TZ).replace(microsecond=0)

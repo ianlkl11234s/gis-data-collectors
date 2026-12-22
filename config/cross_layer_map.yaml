@@ -1570,6 +1570,17 @@ cwa_marine_alerts:
   critical: false
   notes: O-B0069＋O-B0070 公開 S3 免金鑰；每小時 :56；座標依 O-B0076 名稱對照；前端以 station_uid 疊在既有 marineObservationCwa
 
+tfda_drug_shortage:
+  label: 食藥署缺藥徵求公告
+  enabled: false  # 2026-12-22 寫好未部署；部署後改 true
+  deployment: hicloud_vm  # 擋境外 IP
+  expected_interval_min: 360
+  supabase_tables: []  # 不寫 DB：R2 live/tw/drug_shortage/latest.json
+  s3_prefixes:
+    - {prefix: tfda_drug_shortage/archives/, expected_daily: true}
+  critical: false
+  notes: 只列首頁最近十來則公告，不是完整缺藥清單
+
 monitor_signals:
   label: 監看模式公開訊號（通阻、血液、計畫停電、海纜、詐騙）
   enabled: false  # 2026-12-22 寫好未部署；部署後改 true
