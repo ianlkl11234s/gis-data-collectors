@@ -131,10 +131,14 @@ case "$MODE" in
       && run_step gatherings 300 "$APP_DIR/publish_gatherings.py"
     rc=$?
     # 警政署原檔每份約 1.5 MB（壓縮後），原始快照只留 7 天
-    find "$APP_DIR/data/raw/activity/public_gatherings" -mindepth 1 -maxdepth 1 -type d -name '20??-??-??' \
-         -mtime +7 -exec rm -rf {} + 2>/dev/null
-    find "$APP_DIR/output/activity/public_gatherings" -mindepth 1 -maxdepth 1 -type d -name '20??-??-??' \
-         -mtime +14 -exec rm -rf {} + 2>/dev/null
+    # 沒有 .archived（publish 上傳 S3 成功才寫）的日期一律不刪，下一輪會補傳
+    out_dir="$APP_DIR/output/activity/public_gatherings"; raw_dir="$APP_DIR/data/raw/activity/public_gatherings"
+    find -L "$raw_dir" -mindepth 1 -maxdepth 1 -type d -name '20??-??-??' -mtime +7 2>/dev/null | while read -r d; do
+      if [ -e "$out_dir/$(basename "$d")/.archived" ]; then rm -rf "$d"; fi
+    done
+    find -L "$out_dir" -mindepth 1 -maxdepth 1 -type d -name '20??-??-??' -mtime +14 2>/dev/null | while read -r d; do
+      if [ -e "$d/.archived" ]; then rm -rf "$d"; fi
+    done
     exit $rc ;;
   backup)
     run_step backup 600 "$APP_DIR/backup_gazetteer.py" --db "$DB"
