@@ -208,6 +208,17 @@ def test_any_parser_failure_stays_inside_its_section(exc):
     assert set(c._r2.puts[0]["sections"]) >= {"tsa", "blood", "gps"}
 
 
+def test_r2_failure_still_returns_data_and_republishes_next_round():
+    c = _collector()
+    put, c._r2.put_json = c._r2.put_json, lambda *_a: (_ for _ in ()).throw(OSError("down"))
+    r = c.collect()
+    assert "R2 publish failed" in r["_collector_error"] and len(r["data"]) == 10
+    c._r2.put_json = put
+    c._sections["transit"]["retrieved_at"] = (datetime.now(M.TAIPEI) - timedelta(hours=1)).isoformat()
+    c.collect()
+    assert len(c._r2.puts[0]["sections"]) == 10
+
+
 def test_gps_old_history_is_a_failure_when_upstream_stops():
     from collectors.monitor_signals import MonitorSignalsCollector
 

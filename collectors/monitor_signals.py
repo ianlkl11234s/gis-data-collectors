@@ -181,12 +181,18 @@ class MonitorSignalsCollector(BaseCollector):
             self._sections[key] = {**body, "retrieved_at": now.isoformat()}
             fresh.append({"section": key, **self._sections[key]})
             time.sleep(0.2)
+        r2_error = None
         if self._r2 is not None and (fresh or errors):
-            self._r2.put_json(R2_KEY, {"generated_at": now.isoformat(), "sections": self._sections}, R2_CACHE_CONTROL)
+            try:
+                self._r2.put_json(R2_KEY, {"generated_at": now.isoformat(), "sections": self._sections}, R2_CACHE_CONTROL)
+            except Exception as e:  # noqa: BLE001  不在這裡中斷：這輪資料還要存本機正本；內容留在記憶體，下一輪一起補發
+                r2_error = type(e).__name__
         stale = [k for k, every in EVERY_MIN.items() if k in errors and (
             not self._sections[k].get("retrieved_at")
             or now - datetime.fromisoformat(self._sections[k]["retrieved_at"]) > timedelta(minutes=every * STALE_FACTOR))]
         result = {"data": fresh, "refreshed": [f["section"] for f in fresh], "section_errors": errors, "r2_enabled": self._r2 is not None}
         if stale:  # 先存檔再報錯，不讓一段壞掉弄丟其他段的正本
             result["_collector_error"] = "monitor_signals stale: " + ", ".join(f"{k} ({errors[k]})" for k in stale)
+        if r2_error:
+            result["_collector_error"] = f"monitor_signals R2 publish failed: {r2_error}"
         return result
