@@ -217,6 +217,15 @@ DEFAULT_TARGETS: list[dict] = [
         "expected_interval_min": 60,
         "max_success_age_min": 240,
     },
+    {
+        "name": "wra_river_alert_levels",
+        "log_path": "/var/log/tw-live-archive/collect.log",
+        "data_dir": "/var/lib/tw-live-archive/data/wra_river_alert_levels",
+        "run_pattern": r"\[(?:INFO|ERROR)\] wra_river_alert_levels: (?:ok|FAILED)",
+        "success_pattern": r"\[INFO\] wra_river_alert_levels: ok",
+        "expected_interval_min": 360,
+        "max_success_age_min": 780,
+    },
     # taipower（2026-11-30）：taipower_run.py 每支每輪印一行「<name>: ok」或「<name>: FAILED」（log_result），
     # 三支共用一份 log；lightning_events 上游空檔、0 筆仍算 ok。
     {
@@ -448,7 +457,8 @@ ARCHIVE_TARGETS: list[dict] = [
     {"app": "tw-live-snapshots", "root": "/var/lib/tw-live-snapshots/data",
      "collectors": ["cdc_dengue_cluster", "motcmpb_nav_notices"], "default_retention": 7},
     {"app": "tw-live-archive", "root": "/var/lib/tw-live-archive/data",
-     "collectors": ["tpe_flights", "tymc_trains", "wra_catchment_rain", "office_queues", "yushan_trails"],
+     "collectors": ["tpe_flights", "tymc_trains", "wra_catchment_rain", "office_queues", "yushan_trails",
+                    "wra_river_alert_levels"],
      "default_retention": 1},
     {"app": "taipower", "root": "/var/lib/taipower/data",
      "collectors": ["power_taipower", "nuclear_radiation", "lightning_events"], "default_retention": 3},

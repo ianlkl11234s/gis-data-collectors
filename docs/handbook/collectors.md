@@ -4,7 +4,7 @@
 > **自動產生，勿手改**；跑 `python3 scripts/gen_handbook_catalog.py` 重產，`--check` 檢查是否最新（CI：`tests/test_handbook_catalog.py`）。
 > 來源：`collectors/registry.py`、`config.py` 的 `_COLLECTOR_TOGGLES`、`config/cross_layer_map.yaml`、`storage/supabase_tables.py` 的 `TABLE_MAP`、`config/realtime_tables.yaml`。要改內容就改這些來源（備註取自 cross_layer_map 的 notes）。
 
-共 124 筆（含排程 task），production 應在跑 109 筆。
+共 125 筆（含排程 task），production 應在跑 110 筆。
 
 欄位說明：
 
@@ -137,6 +137,7 @@
 | `wra_catchment_rain` | 政府雜項 | 6 小時 | 停用（VM） | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#wra_catchment_rain) | 排程 task（非 registry）；VM 專用（external/tw_live_archive_vm/，單一 runner、只用標準函式庫），列在 sync_cross_layer_map.NON_COLLECTO… |
 | `office_queues` | 政府雜項 | 5 分 | 停用（VM） | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#office_queues) | 排程 task（非 registry）；VM 專用（external/tw_live_archive_vm/，單一 runner、只用標準函式庫），列在 sync_cross_layer_map.NON_COLLECTO… |
 | `yushan_trails` | 政府雜項 | 1 小時 | 停用（VM） | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#yushan_trails) | 排程 task（非 registry）；VM 專用（external/tw_live_archive_vm/，單一 runner、只用標準函式庫），列在 sync_cross_layer_map.NON_COLLECTO… |
+| `wra_river_alert_levels` | 政府雜項 | 6 小時 | VM | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#wra_river_alert_levels) | 排程 task（非 registry）；VM 專用（external/tw_live_archive_vm/），列在 sync_cross_layer_map.NON_COLLECTOR_TASKS |
 | `freeway_tdcs` | 政府雜項 | 1 日 | VM | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#freeway_tdcs) | 排程 task（非 registry）；官方只留 35 天 |
 | `freeway_tdcs_m06a` | 政府雜項 | 1 日 | VM | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#freeway_tdcs_m06a) | 排程 task（非 registry）；站主 12-02 決定與五表分包 |
 | `freeway_motc20` | 政府雜項 | 1 日 | VM | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#freeway_motc20) | 排程 task（非 registry）；每 10 分取一檔（可設） |
