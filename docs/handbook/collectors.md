@@ -4,7 +4,7 @@
 > **自動產生，勿手改**；跑 `python3 scripts/gen_handbook_catalog.py` 重產，`--check` 檢查是否最新（CI：`tests/test_handbook_catalog.py`）。
 > 來源：`collectors/registry.py`、`config.py` 的 `_COLLECTOR_TOGGLES`、`config/cross_layer_map.yaml`、`storage/supabase_tables.py` 的 `TABLE_MAP`、`config/realtime_tables.yaml`。要改內容就改這些來源（備註取自 cross_layer_map 的 notes）。
 
-共 127 筆（含排程 task），production 應在跑 111 筆。
+共 127 筆（含排程 task），production 應在跑 112 筆。
 
 欄位說明：
 
@@ -51,7 +51,7 @@
 | `air_quality_imagery` | 水利／環境 | 1 小時 | pulse-host | live.aqi_imagery_frames | history | 見 retention_policies | [sources/water-env](sources/water-env.md#air_quality_imagery) |  |
 | `air_quality` | 水利／環境 | 1 小時 | pulse-host | live.air_quality_observations<br>live.air_quality_current | current＋history | 見 retention_policies | [sources/water-env](sources/water-env.md#air_quality) | 需 MOENV_API_KEY |
 | `air_quality_microsensors` | 水利／環境 | 5 分 | 停用 | live.micro_sensor_readings | history | 見 retention_policies | [sources/water-env](sources/water-env.md#air_quality_microsensors) | 2026-12-22 停用：上游 2026-09-01 起停更、前端已下架，改收 colife_pm25 |
-| `colife_pm25` | 水利／環境 | 10 分 | 停用 | live.micro_sensor_current | current | 見 retention_policies | [sources/water-env](sources/water-env.md#colife_pm25) |  |
+| `colife_pm25` | 水利／環境 | 10 分 | pulse-host | live.micro_sensor_current | current | 見 retention_policies | [sources/water-env](sources/water-env.md#colife_pm25) |  |
 | `taichung_microsensors` | 水利／環境 | 10 分 | VM | live.micro_sensor_readings | history | 見 retention_policies | [sources/water-env](sources/water-env.md#taichung_microsensors) | 2026-12-11 起移到 HiCloud VM（external/taichung_microsensors_vm/，同一份主 repo 程式）：newdatacenter.t… |
 | `water_reservoir` | 水利／環境 | 1 小時 | VM | live.reservoir_status | history | 見 retention_policies | [sources/water-env](sources/water-env.md#water_reservoir) | 2026-11-30 起移到 HiCloud VM（external/wra_vm/，同一份主 repo 程式）：水利署 F5 自 2026-11-27 起對 pulse-host… |
 | `river_water_level` | 水利／環境 | 10 分 | VM | live.river_water_level | history | 見 retention_policies | [sources/water-env](sources/water-env.md#river_water_level) | 2026-11-30 起移到 HiCloud VM（external/wra_vm/，同一份主 repo 程式）：水利署 F5 自 2026-11-27 起對 pulse-host… |

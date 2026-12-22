@@ -537,7 +537,7 @@ air_quality_microsensors:
 
 colife_pm25:
   label: 民生公共物聯網 PM2.5 微型感測
-  enabled: false          # 套 gis-platform mig 595 後才開
+  enabled: true           # 2026-12-22 mig 595 套用、部署 e218acf、COLIFE_PM25_ENABLED=true
   deployment: pulse_host
   expected_interval_min: 10
   supabase_tables: [live.micro_sensor_current]
