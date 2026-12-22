@@ -27,6 +27,8 @@ def test_transit_negated_normal_is_an_alert(title):
 def test_plain_requests_have_bounded_retries(monkeypatch):
     import collectors.monitor_signals as C
     monkeypatch.setattr(C, "TDXSession", lambda: None)
+    monkeypatch.setattr(C, "TDXAuth", lambda session: None)
+    monkeypatch.setattr(C, "get_r2_storage", lambda: None)
     retry = C.MonitorSignalsCollector()._session.get_adapter("https://www.blood.org.tw/").max_retries
     assert retry.total == 2 and 503 in retry.status_forcelist and "POST" in retry.allowed_methods
 
