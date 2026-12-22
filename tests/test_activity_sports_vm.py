@@ -265,3 +265,27 @@ def test_gatherings_success_counts_as_one_run(health):
     ok = ["2026-12-23 05:35:00 [INFO] collect: ok（40 秒）", "2026-12-23 05:35:03 [INFO] gatherings: ok（3 秒）"]
     assert sum(bool(re.search(t["run_pattern"], ln)) for ln in ok) == 1
     assert re.search(t["run_pattern"], "2026-12-23 05:35:00 [ERROR] collect: FAILED rc=1（40 秒）")
+
+
+def test_archive_backfills_failed_days_and_marks_only_success(tmp_path):
+    m = _publish()
+    for day in ("2026-12-21", "2026-12-22"):
+        (tmp_path / day).mkdir()
+        (tmp_path / day / "activities.json").write_text("{}", encoding="utf-8")
+
+    class S3:
+        def __init__(self, fail):
+            self.fail, self.keys = fail, []
+
+        def put_object(self, **k):
+            if self.fail in k["Key"]:
+                raise OSError("down")
+            self.keys.append(k["Key"])
+    with pytest.raises(OSError):
+        m.archive(S3("20261222"), "b", tmp_path)
+    assert (tmp_path / "2026-12-21/.archived").exists() and not (tmp_path / "2026-12-22/.archived").exists()
+    ok = S3("none")
+    assert m.archive(ok, "b", tmp_path) == 1 and ok.keys == ["activity-sports/public_gatherings/activities_20261222.json.gz"]
+    assert m.pending_days(tmp_path) == []
+    os.utime(tmp_path / "2026-12-21/activities.json", (4e9, 4e9))      # 同日重跑要重傳
+    assert [d.name for d in m.pending_days(tmp_path)] == ["2026-12-21"]
