@@ -4,7 +4,7 @@
 > **自動產生，勿手改**；跑 `python3 scripts/gen_handbook_catalog.py` 重產，`--check` 檢查是否最新（CI：`tests/test_handbook_catalog.py`）。
 > 來源：`collectors/registry.py`、`config.py` 的 `_COLLECTOR_TOGGLES`、`config/cross_layer_map.yaml`、`storage/supabase_tables.py` 的 `TABLE_MAP`、`config/realtime_tables.yaml`。要改內容就改這些來源（備註取自 cross_layer_map 的 notes）。
 
-共 129 筆（含排程 task），production 應在跑 112 筆。
+共 129 筆（含排程 task），production 應在跑 114 筆。
 
 欄位說明：
 
@@ -107,7 +107,7 @@
 | `ioda_internet_health` | 網路健康 | 5 分 | pulse-host | live.internet_health_source_runs<br>live.internet_health_observations<br>live.internet_health_current<br>live.internet_health_incidents | current＋history＋ledger（多表） | 見 retention_policies | [sources/internet-health](sources/internet-health.md#ioda_internet_health) | 與 cloudflare_radar、ripe_atlas_internet_health、ripe_ris_live 共用表（一源壞掉可能被他源新鮮度蓋過）；IODA raw country signals |
 | `ripe_atlas_internet_health` | 網路健康 | 5 分 | pulse-host | live.internet_health_source_runs<br>live.internet_health_observations<br>live.internet_health_current | current＋history＋ledger（多表） | 見 retention_policies | [sources/internet-health](sources/internet-health.md#ripe_atlas_internet_health) | 與 cloudflare_radar、ioda_internet_health、ripe_ris_live 共用表（一源壞掉可能被他源新鮮度蓋過）；RIPE Atlas reviewed public ping measurements |
 | `ripe_ris_live` | 網路健康 | 5 分 | pulse-host（長駐 worker） | live.internet_health_source_runs<br>live.internet_health_observations<br>live.internet_health_current | current＋history＋ledger（多表） | 見 retention_policies | [sources/internet-health](sources/internet-health.md#ripe_ris_live) | 長駐 WebSocket worker；與 cloudflare_radar、ioda_internet_health、ripe_atlas_internet_health 共用表（一源壞掉可能被他源新鮮度蓋過）；RIPE RIS Live bounded WebSocket |
-| `monitor_signals` | 政府雜項 | 10 分 | 停用 | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#monitor_signals) | 五段各自成敗，讀不到保留上次內容與時間 |
+| `monitor_signals` | 政府雜項 | 10 分 | pulse-host | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#monitor_signals) | 無表級監控；五段各自成敗，讀不到保留上次內容與時間 |
 | `cdc_dengue_cluster` | 政府雜項 | 1 日 | VM | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#cdc_dengue_cluster) | 無表級監控；擋境外 IP |
 | `twc_supply_system_monthly` | 政府雜項 | 1 日 | 停用 | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#twc_supply_system_monthly) | 來源 data.gov.tw 152911（syst8.csv，只有最新一期，歷史靠逐月留） |
 | `foursquare_poi` | 政府雜項 | 30 日 | 停用 | reference.foursquare_poi | reference | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#foursquare_poi) | 需 HF_TOKEN |
@@ -135,7 +135,7 @@
 | `tpml_seat` | 政府雜項 | 10 分 | pulse-host | live.tpml_seat_status<br>live.tpml_seat_current | current＋history | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#tpml_seat) | 北市圖 6 分館 29 區座位（seat.tpml.edu.tw，無金鑰） |
 | `fire119` | 政府雜項 | 30 分 | VM | live.fire119_incidents<br>live.pbs_road_events | history | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#fire119) | 排程 task（非 registry）；VM 專用（external/fire119_vm/），主 repo 沒有 collector，列在 sync_cross_layer_map.NON_COLLECTOR_TASK… |
 | `road_excavation` | 政府雜項 | 30 分 | VM | live.road_excavation_spans<br>live.road_excavation_source_status | history | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#road_excavation) | 排程 task（非 registry）；VM 專用（external/road_excavation_vm/），解析邏輯 utils/road_excavation.py，列在 sync_cross_layer_map.… |
-| `tfda_drug_shortage` | 政府雜項 | 6 小時 | 停用（VM） | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#tfda_drug_shortage) | 排程 task（非 registry）；擋境外 IP |
+| `tfda_drug_shortage` | 政府雜項 | 6 小時 | VM | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#tfda_drug_shortage) | 排程 task（非 registry）；擋境外 IP |
 | `tpe_flights` | 政府雜項 | 5 分 | 停用（VM） | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#tpe_flights) | 排程 task（非 registry）；VM 專用（external/tw_live_archive_vm/，單一 runner、只用標準函式庫），列在 sync_cross_layer_map.NON_COLLECTO… |
 | `tymc_trains` | 政府雜項 | 1 分 | 停用（VM） | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#tymc_trains) | 排程 task（非 registry）；VM 專用（external/tw_live_archive_vm/，單一 runner、只用標準函式庫），列在 sync_cross_layer_map.NON_COLLECTO… |
 | `wra_catchment_rain` | 政府雜項 | 6 小時 | 停用（VM） | — | 不寫 DB（本地／S3） | 見 retention_policies | [sources/gov-misc](sources/gov-misc.md#wra_catchment_rain) | 排程 task（非 registry）；VM 專用（external/tw_live_archive_vm/，單一 runner、只用標準函式庫），列在 sync_cross_layer_map.NON_COLLECTO… |
