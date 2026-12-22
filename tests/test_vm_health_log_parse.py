@@ -237,3 +237,21 @@ def test_wra_targets_match_runner_log_lines(health, tmp_path, capsys):
     drought = _analyze(health, _target(health, "wra_drought_alert"), log)
     assert drought["runs_24h"] == 2 and drought["success_24h"] == 2
     assert not health.freshness_alerts([_target(health, "wra_drought_alert")], {"wra_drought_alert": drought}, now=NOW)
+
+
+def test_long_window_reads_older_rotations(health, tmp_path):
+    """週一 07:00 的 96 小時視窗：週五最後一次成功在 .3.gz，要讀得到（Codex #297）。"""
+    now = datetime(2026, 12, 21, 6, 59, 59, tzinfo=TZ)  # 週一
+    log = tmp_path / "collect.log"
+    fri = datetime(2026, 12, 18, 17, 55, tzinfo=TZ)
+    log.write_text(_line(now - timedelta(hours=3), "INFO", "other: ok"), encoding="utf-8")
+    Path(f"{log}.1").write_text(_line(now - timedelta(hours=30), "INFO", "other: ok"), encoding="utf-8")
+    with gzip.open(f"{log}.2.gz", "wt", encoding="utf-8") as f:
+        f.write(_line(now - timedelta(hours=54), "INFO", "other: ok"))
+    with gzip.open(f"{log}.3.gz", "wt", encoding="utf-8") as f:
+        f.write(_line(fri, "INFO", "office_queues: ok x=1"))
+    with gzip.open(f"{log}.4.gz", "wt", encoding="utf-8") as f:   # 早於視窗，不該讀
+        f.write(_line(now - timedelta(hours=200), "INFO", "office_queues: ok x=2"))
+    r = health.analyze_log(str(log), r"\[INFO\] office_queues: ok", now=now, window_h=96)
+    assert r["success_24h"] == 1
+    assert r["last_success_at"].startswith("2026-12-18T17:55")

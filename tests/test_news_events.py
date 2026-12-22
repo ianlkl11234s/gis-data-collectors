@@ -809,7 +809,7 @@ class TestContentRejectionSplit:
 
     @staticmethod
     def _llm(blocked, calls, exc_factory=_inspection_error):
-        def call(batch, _gaz):
+        def call(batch, _gaz, model=None):
             calls.append([it['url'] for it in batch])
             if any(it['url'].endswith(blocked) for it in batch):
                 raise exc_factory()

@@ -18,6 +18,9 @@ ULIMIT_VMEM_MB=${TW_LIVE_ARCHIVE_ULIMIT_VMEM_MB:-500}
 case "$SRC" in
   tymc_trains) TIMEOUT_SEC=${TW_LIVE_ARCHIVE_TIMEOUT_SEC:-45} ;;      # 每分鐘一次，不可拖過下一輪
   office_queues) TIMEOUT_SEC=${TW_LIVE_ARCHIVE_TIMEOUT_SEC:-240} ;;
+  # 水利署 3 份：每份最壞 3×90+3+8=281 秒，全慢要 843 秒；cron 每 6 小時，不怕重疊。
+  # 整輪預算 840 秒（live_archive.py RUN_BUDGET_S）在這之前自己收尾，確保 state／heartbeat 寫得出來
+  wra_catchment_rain) TIMEOUT_SEC=${TW_LIVE_ARCHIVE_TIMEOUT_SEC:-900} ;;
   *) TIMEOUT_SEC=${TW_LIVE_ARCHIVE_TIMEOUT_SEC:-280} ;;
 esac
 

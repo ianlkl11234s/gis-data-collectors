@@ -702,13 +702,46 @@ def _read_lines(path: Path) -> list[str]:
         return f.readlines()
 
 
+MAX_ROTATED_FILES = 14   # 往回讀的輪替檔上限（daily 輪替 ≈ 14 天），避免異常時無限往回讀
+
+
+def _first_log_ts(lines: list[str]) -> datetime | None:
+    for line in lines:
+        m = LOG_TS_RE.match(line)
+        if m:
+            try:
+                return datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=TAIPEI_TZ)
+            except ValueError:
+                continue
+    return None
+
+
+def _read_rotated_first(log_path: str, cutoff: datetime) -> list[str]:
+    """由新到舊讀 .1、.2…（.N 或 .N.gz），直到某個檔的第一行已早於 cutoff（再舊的不需要）或達上限；回傳由舊到新的行。"""
+    chunks: list[list[str]] = []
+    for n in range(1, MAX_ROTATED_FILES + 1):
+        rotated = next((q for q in (Path(f"{log_path}.{n}"), Path(f"{log_path}.{n}.gz")) if q.exists()), None)
+        if rotated is None:
+            break
+        lines = _read_lines(rotated)
+        chunks.append(lines)
+        first = _first_log_ts(lines)
+        if first is not None and first < cutoff:
+            break
+    out: list[str] = []
+    for lines in reversed(chunks):
+        out.extend(lines)
+    return out
+
+
 def analyze_log(log_path: str, success_pattern: str, run_pattern: str | None = None,
                 now: datetime | None = None, window_h: int = 24, warn_pattern: str | None = None) -> dict:
     """統計過去 24h 的 runs / success / last_success / last_count。
 
     若 VM 設了 logrotate（_vm_template/logrotate.example：daily + copytruncate），
     07:00 時 collect.log 只有午夜後的 7 小時，前一天在 collect.log.1（或 .1.gz）。
-    所以輪替檔存在就一起讀，再用 24h cutoff 濾掉更早的行；沒有輪替檔就只讀本檔。
+    所以輪替檔存在就一起讀，再用 window_h 的 cutoff 濾掉更早的行；沒有輪替檔就只讀本檔。
+    window_h 大於 24（例：office_queues 週末空窗 96h）時繼續往回讀 .2、.3…，直到涵蓋視窗（上限 14 個檔）。
     """
     p = Path(log_path)
     if not p.exists():
@@ -729,11 +762,7 @@ def analyze_log(log_path: str, success_pattern: str, run_pattern: str | None = N
     run_re = re.compile(run_pattern or LEGACY_RUN_PATTERN)
 
     try:
-        lines: list[str] = []
-        for rotated in (Path(f"{log_path}.1"), Path(f"{log_path}.1.gz")):
-            if rotated.exists():
-                lines.extend(_read_lines(rotated))
-                break
+        lines = _read_rotated_first(log_path, cutoff)
         lines.extend(_read_lines(p))
         for line in lines:
             m = LOG_TS_RE.match(line)
