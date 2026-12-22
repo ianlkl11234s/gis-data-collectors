@@ -24,9 +24,10 @@ def test_transit_negated_normal_is_an_alert(title):
     assert [a["title"] for a in M.parse_transit([{"Title": title, "Status": 2}], NOW)] == [title]
 
 
-def test_plain_requests_have_bounded_retries():
-    from collectors.monitor_signals import MonitorSignalsCollector
-    retry = MonitorSignalsCollector()._session.get_adapter("https://www.blood.org.tw/").max_retries
+def test_plain_requests_have_bounded_retries(monkeypatch):
+    import collectors.monitor_signals as C
+    monkeypatch.setattr(C, "TDXSession", lambda: None)
+    retry = C.MonitorSignalsCollector()._session.get_adapter("https://www.blood.org.tw/").max_retries
     assert retry.total == 2 and 503 in retry.status_forcelist and "POST" in retry.allowed_methods
 
 
