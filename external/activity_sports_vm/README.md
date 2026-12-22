@@ -51,6 +51,10 @@ crontab 區塊不加 `SHELL`／`PATH` 行，包裝腳本全用絕對路徑。
 VM 沒有記憶體時序紀錄（無 sysstat），所以 daily 每輪開頭把 MemAvailable 寫進 log（`daily 啟動時 MemAvailable N MB`），
 累積一兩週後可再確認；門檻維持 250 MB。
 
+**集會與活動（gatherings，2026-12-22 起）**：`34 5,16 * * *`，程式在 analytics `pipelines/activity/public_gatherings/`，與運動賽事共用地點字典和同一把鎖。
+收集成功才跑 `publish_gatherings.py`：完整清單歸檔 S3 `activity-sports/public_gatherings/activities_YYYYMMDD.json.gz`（同日覆寫），
+再寫 R2 `live/tw/public_gatherings/latest.json`（監看模式）與 `layer.geojson`（地圖圖層）。R2 金鑰用 `pulse-secret-run vm-env-sync --src tw-live-snapshots --dst activity-sports --keys …` 同步。
+
 | 防護 | 做法 |
 |---|---|
 | 單例 | `flock -n`，搶不到 exit 3 並寫 WARNING |

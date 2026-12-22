@@ -27,6 +27,7 @@ def test_cron_block_only_adds_own_lines():
     jobs = [ln for ln in block.splitlines() if ln and not ln.startswith("#")]
     assert jobs == [
         "13 5 * * * /opt/activity-sports/run_activity_sports.sh daily",
+        "34 5,16 * * * /opt/activity-sports/run_activity_sports.sh gatherings",
         "0 9 * * 1 /opt/activity-sports/run_activity_sports.sh weekly",
     ]
     assert not any(ln.startswith(("SHELL=", "PATH=")) for ln in block.splitlines())
@@ -230,3 +231,37 @@ def test_wrapper_runs_routes_only_after_daily_ok():
     assert 'if [ "$rc" -eq 0 ]; then' in daily
     assert "routes.py\" --p1-dir \"$P1_ROUTES_DIR\" || true" in daily
     assert daily.rstrip().endswith("exit $rc")
+
+
+def _publish():
+    spec = importlib.util.spec_from_file_location("publish_gatherings", APP / "publish_gatherings.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_publish_gatherings_guards():
+    m = _publish()
+    now = datetime(2026, 12, 23, 5, 40, tzinfo=timezone(timedelta(hours=8)))
+    fresh, old = "2026-12-22T21:36:00Z", "2026-12-22T08:36:00Z"
+    layer = {"meta": {"generated_at": fresh}, "features": [{}] * 60}
+    m.check({"generated_at": fresh, "activities": []}, layer, now)
+    for monitor, lay in [({"generated_at": old, "activities": []}, layer),
+                         ({"generated_at": fresh}, layer),
+                         ({"generated_at": fresh, "activities": []}, {**layer, "features": [{}] * 3})]:
+        with pytest.raises(RuntimeError):
+            m.check(monitor, lay, now)
+
+
+def test_wrapper_publishes_only_after_collect_ok():
+    text = (APP / "run_activity_sports.sh").read_text(encoding="utf-8")
+    block = text.split("  gatherings)\n    avail", 1)[1].split(";;", 1)[0]
+    assert block.index("run_step collect") < block.index("&& run_step gatherings")
+
+
+def test_gatherings_success_counts_as_one_run(health):
+    import re
+    t = next(x for x in health.DEFAULT_TARGETS if x["name"] == "public_gatherings")
+    ok = ["2026-12-23 05:35:00 [INFO] collect: ok（40 秒）", "2026-12-23 05:35:03 [INFO] gatherings: ok（3 秒）"]
+    assert sum(bool(re.search(t["run_pattern"], ln)) for ln in ok) == 1
+    assert re.search(t["run_pattern"], "2026-12-23 05:35:00 [ERROR] collect: FAILED rc=1（40 秒）")

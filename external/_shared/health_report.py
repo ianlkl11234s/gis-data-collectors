@@ -412,6 +412,18 @@ DEFAULT_TARGETS: list[dict] = [
         "expected_interval_min": 1440,
         "max_success_age_min": 2880,
     },
+    # 集會與活動（2026-12-22）：每天 05:34、16:34；gatherings: ok＝收集與發布都成功
+    {
+        "name": "public_gatherings",
+        "log_path": "/var/log/activity-sports/gatherings.log",
+        "data_dir": "/var/lib/activity-sports/output/activity/public_gatherings",
+        "run_pattern": r"\[(?:INFO|ERROR)\] (?:gatherings: (?:ok|FAILED)|collect: FAILED)|\[WARNING\] (?:記憶體不足|gatherings：上一輪還在跑)",
+        "success_pattern": r"\[INFO\] gatherings: ok",
+        "warn_pattern": r"\[ERROR\] (?:gatherings|collect): FAILED|\[WARNING\] (?:記憶體不足|gatherings：上一輪還在跑)",
+        "window_h": 48,
+        "expected_interval_min": 720,
+        "max_success_age_min": 1800,
+    },
     # 地點字典每週一 09:00 備份到 S3（weekly 模式第一步）
     {
         "name": "activity_sports_gazetteer_backup",
