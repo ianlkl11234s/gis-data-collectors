@@ -2,6 +2,7 @@
 # activity-sports 的 cron 包裝：單例鎖 → 記憶體門檻 → 記憶體上限 → nice／ionice → timeout → python。
 #
 #   run_activity_sports.sh daily                # 運動賽事每日管線（--skip-offline-address；不打 Google）＋本地保留期限清理
+#   run_activity_sports.sh gatherings           # 集會與活動管線 → S3 歸檔 → R2（監看模式與地圖圖層）
 #   run_activity_sports.sh weekly               # ① 地點字典備份到 S3 ② 待查通知（頻道與 token 都有值才送 Slack，否則只寫 log）
 #   run_activity_sports.sh backup               # 只做 ①（手動補跑用）
 #   run_activity_sports.sh slack-lookup <頻道名> # 印頻道 ID（不印 token）
@@ -16,13 +17,14 @@ MODE=${1:-}
 
 ts() { date '+%Y-%m-%d %H:%M:%S'; }
 case "$MODE" in
-  daily|weekly|backup|slack-test) ;;
+  daily|gatherings|weekly|backup|slack-test) ;;
   slack-lookup) [ -n "${2:-}" ] || { echo "用法：$0 slack-lookup <頻道名>" >&2; exit 2; } ;;
-  *) echo "用法：$0 daily|weekly|backup|slack-lookup <頻道名>|slack-test" >&2; exit 2 ;;
+  *) echo "用法：$0 daily|gatherings|weekly|backup|slack-lookup <頻道名>|slack-test" >&2; exit 2 ;;
 esac
 mkdir -p "$LOG_DIR" "$VAR_DIR/state"
 case "$MODE" in
   daily) LOG="$LOG_DIR/daily.log" ;;
+  gatherings) LOG="$LOG_DIR/gatherings.log" ;;
   *)     LOG="$LOG_DIR/weekly.log" ;;
 esac
 
@@ -118,6 +120,21 @@ case "$MODE" in
          -mtime +"$SNAPSHOT_KEEP_DAYS" -delete 2>/dev/null
     find "$APP_DIR/output/activity/sports_events" -maxdepth 1 -type f -name '*_20??-??-??.*' \
          -mtime +"$OUTPUT_KEEP_DAYS" -delete 2>/dev/null
+    exit $rc ;;
+  gatherings)
+    avail=$(awk '/^MemAvailable:/ {print int($2/1024)}' /proc/meminfo 2>/dev/null || true)
+    if [ -n "$avail" ] && [ "$avail" -lt "$MIN_AVAIL_MB" ]; then
+      echo "$(ts) [WARNING] 記憶體不足（MemAvailable ${avail} MB < ${MIN_AVAIL_MB} MB），跳過本輪" >> "$LOG"
+      exit 4
+    fi
+    run_step collect 900 "$APP_DIR/pipelines/activity/public_gatherings/run_daily.py" --skip-offline-address --db "$DB" \
+      && run_step gatherings 300 "$APP_DIR/publish_gatherings.py"
+    rc=$?
+    # 警政署原檔每份約 1.5 MB（壓縮後），原始快照只留 7 天
+    find "$APP_DIR/data/raw/activity/public_gatherings" -mindepth 1 -maxdepth 1 -type d -name '20??-??-??' \
+         -mtime +7 -exec rm -rf {} + 2>/dev/null
+    find "$APP_DIR/output/activity/public_gatherings" -mindepth 1 -maxdepth 1 -type d -name '20??-??-??' \
+         -mtime +14 -exec rm -rf {} + 2>/dev/null
     exit $rc ;;
   backup)
     run_step backup 600 "$APP_DIR/backup_gazetteer.py" --db "$DB"

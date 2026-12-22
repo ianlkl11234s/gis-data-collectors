@@ -25,7 +25,7 @@ for d in pipelines src; do
   cp -R "$SRC_DIR/$d" "$APP_DIR/$d"
 done
 install -m 755 "$SRC_DIR/run_activity_sports.sh" "$SRC_DIR/setup_cron.sh" "$APP_DIR/"
-install -m 644 "$SRC_DIR/backup_gazetteer.py" "$SRC_DIR/slack_tools.py" "$APP_DIR/"
+install -m 644 "$SRC_DIR/backup_gazetteer.py" "$SRC_DIR/publish_gatherings.py" "$SRC_DIR/slack_tools.py" "$APP_DIR/"
 install -m 644 "$SRC_DIR/README.md" "$SRC_DIR/REVISION" "$SRC_DIR/.env.example" "$SRC_DIR/logrotate.conf" "$APP_DIR/"
 find "$APP_DIR" -name '__pycache__' -type d -prune -exec rm -rf {} +
 
