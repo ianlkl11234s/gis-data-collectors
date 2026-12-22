@@ -36,10 +36,14 @@ def _time(value) -> datetime | None:
     return t if t.tzinfo else t.replace(tzinfo=TAIPEI)
 
 
+# 整句比對：「尚未恢復正常營運」「無法正常營運」都含「正常營運」，不可當成正常
+NORMAL_TITLE = re.compile(r"(全線)?(營運正常|正常營運)\s*([(（]Normal[)）])?[。．.]?")
+
+
 def parse_transit(doc, now: datetime) -> list[dict]:
     """回傳進行中的異常；空 list＝來源明說正常。
 
-    TDX 沒有公開說明 Status 代碼，所以只認標題寫「正常」為正常，其餘原文照登。
+    TDX 沒有公開說明 Status 代碼，所以只認標題整句就是「正常營運／營運正常」為正常，其餘原文照登。
     """
     alerts = doc if isinstance(doc, list) else doc["Alerts"]
     if not alerts:
@@ -49,7 +53,7 @@ def parse_transit(doc, now: datetime) -> list[dict]:
         title = str(a.get("Title") or "").strip()
         if not title:
             raise ValueError("alert without title")
-        if re.search(r"正常營運|營運正常", title):
+        if NORMAL_TITLE.fullmatch(title):
             continue
         start, end = _time(a.get("StartTime")), _time(a.get("EndTime"))
         if (end and end < now) or (start and start > now):

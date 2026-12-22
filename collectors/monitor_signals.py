@@ -15,6 +15,8 @@ import time
 from datetime import datetime, timedelta
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 import config
 from collectors.base import BaseCollector, TAIPEI_TZ
@@ -53,6 +55,10 @@ class MonitorSignalsCollector(BaseCollector):
         super().__init__()
         self._session = requests.Session()
         self._session.headers.update({"User-Agent": "GIS-DataCollectors/1.0 (monitor-signals)"})
+        # 逾時、429、5xx 最多再試 2 次（約隔 2、4 秒）；Cofacts 查詢是唯讀 POST，也可重試
+        self._session.mount("https://", HTTPAdapter(max_retries=Retry(
+            total=2, backoff_factor=2, status_forcelist=(429, 500, 502, 503, 504), allowed_methods=("GET", "POST"),
+            respect_retry_after_header=False, raise_on_status=False)))
         self._tdx = TDXSession()
         self._auth = TDXAuth(session=self._tdx)
         self._r2 = get_r2_storage()
