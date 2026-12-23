@@ -96,10 +96,16 @@ class TaoyuanWaterLevelCollector(BaseCollector):
 
     def collect(self) -> dict:
         stations, readings = parse(self._fetch(), datetime.now(TAIPEI_TZ))
+        station_error = None
         if self.supabase_writer:
             try:
                 self.supabase_writer._upsert_taoyuan_water_stations(stations)
             except Exception as e:
-                print(f"[{self.name}] 站點寫入失敗：{type(e).__name__}")
+                station_error = f"站點寫入失敗：{type(e).__name__}"
+                print(f"[{self.name}] {station_error}")
         print(f"   ✓ {len(stations)} 站、{len(readings)} 筆讀值")
-        return {"data": readings, "stations": stations, "count": len(readings)}
+        result = {"data": readings, "stations": stations, "count": len(readings)}
+        if station_error:
+            # 讀值照寫；writer 會把這輪記成失敗（不先記成功），BaseCollector.run 隨後也算失敗
+            result["_collector_error"] = station_error
+        return result

@@ -81,7 +81,7 @@
 4. 手動各跑一次並看 log 與資源：`/usr/bin/time -v python3 live_archive.py tpe_flights`（其餘四個同）、`python3 archive_live_archive.py`（應印「無到期日期」）；**特別確認 `wra_catchment_rain` 從 VM 打得通**（若回 HTML「Request Rejected」代表被擋，log 會是 FAILED）。
 5. cron：先 `crontab -l > /root/crontab.bak.<日期>`，再把 `crontab.example` 的 BEGIN／END 區塊加進 root crontab。
 6. logrotate：`/var/log/tw-live-archive/*.log` 加進 `/etc/logrotate.d/pulse-collectors`，`logrotate -d` 驗證。
-7. S3 lifecycle：`pulse-secret-run s3-lifecycle-add --names tpe_flights,tymc_trains,wra_catchment_rain,office_queues,yushan_trails --backup <worktree>/docs/aws-lifecycle-backups/<日期>.json`（整份覆寫、先備份；規則名 `archive-deep-270d:{name}`），完成後更新 `docs/AWS_INVENTORY.md` 的規則條數與紀錄。
+7. S3 lifecycle：`pulse-secret-run s3-lifecycle-add --names tpe_flights,tymc_trains,wra_catchment_rain,office_queues,yushan_trails,wra_river_alert_levels --backup <worktree>/docs/aws-lifecycle-backups/<日期>.json`（整份覆寫、先備份；規則名 `archive-deep-270d:{name}`），完成後更新 `docs/AWS_INVENTORY.md` 的規則條數與紀錄（第六個來源 `wra_river_alert_levels` 已登記在前綴表，規則建立前標「待建」）。
 8. health_report：本分支已把五個來源加進 `DEFAULT_TARGETS`／`ARCHIVE_TARGETS`；把 `external/_shared/health_report.py` 部署到 VM 後手動跑一次看 `alerts`。
 9. `config/cross_layer_map.yaml` 五筆 `enabled: false` 改 `true`（驗收一天後）；pulse-host 不需要任何設定（主 repo 沒有對應 collector）。
 

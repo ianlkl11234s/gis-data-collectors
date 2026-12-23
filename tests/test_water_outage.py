@@ -50,6 +50,12 @@ def test_empty_list_is_zero_but_bad_format_fails():
             collector(bad).collect()
 
 
+def test_mixed_valid_and_malformed_times_rejects_whole_batch():
+    rows = [case("1", start="115/12/22"), case("2")]
+    with pytest.raises(ValueError):
+        collector(rows).collect()
+
+
 def test_transform_matches_table_columns():
     result = {"data": [wo.summarize([case()], NOW)]}
     rows = SupabaseWriter._transform_water_outage(None, result, NOW)
