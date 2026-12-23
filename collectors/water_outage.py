@@ -91,8 +91,9 @@ class WaterOutageCollector(BaseCollector):
         rows = r.json()
         if not isinstance(rows, list) or any(not isinstance(x, dict) or any(k not in x for k in REQUIRED) for x in rows):
             raise ValueError("台水停水公告格式異動")
-        # 時間全部解析不出來會算成 0 件，等於把格式異動當成「沒有停水」
-        if rows and not any(_time(x["案件日期時間"]) and _time(x["恢復日期時間"]) for x in rows):
+        # 任一筆時間解析不出來，summarize 會悄悄略過它（進行中停水少算）；
+        # 該小時列 DO NOTHING 之後也補不回，所以整批拒收、不寫部分結果
+        if any(not (_time(x["案件日期時間"]) and _time(x["恢復日期時間"])) for x in rows):
             raise ValueError("台水停水公告時間格式異動")
         return rows
 

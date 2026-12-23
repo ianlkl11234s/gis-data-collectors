@@ -47,7 +47,9 @@ def test_station_write_failure_keeps_readings():
     c._fetch = lambda: xml(row())
     c.supabase_writer = MagicMock()
     c.supabase_writer._upsert_taoyuan_water_stations.side_effect = RuntimeError("x")
-    assert c.collect()["count"] == 1
+    out = c.collect()
+    assert out["count"] == 1
+    assert "_collector_error" in out
 
 
 def test_transform_matches_table_columns():
