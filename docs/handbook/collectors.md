@@ -4,7 +4,7 @@
 > **自動產生，勿手改**；跑 `python3 scripts/gen_handbook_catalog.py` 重產，`--check` 檢查是否最新（CI：`tests/test_handbook_catalog.py`）。
 > 來源：`collectors/registry.py`、`config.py` 的 `_COLLECTOR_TOGGLES`、`config/cross_layer_map.yaml`、`storage/supabase_tables.py` 的 `TABLE_MAP`、`config/realtime_tables.yaml`。要改內容就改這些來源（備註取自 cross_layer_map 的 notes）。
 
-共 130 筆（含排程 task），production 應在跑 114 筆。
+共 130 筆（含排程 task），production 應在跑 115 筆。
 
 欄位說明：
 
@@ -74,7 +74,7 @@
 | `ship_tdx` | 海空太空 | 2 分 | 停用 | — | 不寫 DB | 見 retention_policies | [sources/marine-air-space](sources/marine-air-space.md#ship_tdx) | 改走 ship_ais（覆蓋面更廣） |
 | `ship_ais` | 海空太空 | 10 分 | VM | live.ship_positions<br>live.ship_current | current＋history | 見 retention_policies | [sources/marine-air-space](sources/marine-air-space.md#ship_ais) | critical |
 | `aisstream` | 海空太空 | 1 分 | pulse-host（長駐 worker） | live.aisstream_ingest_runs<br>live.aisstream_archive_manifests<br>live.aisstream_position_observations<br>live.aisstream_vessel_current<br>live.aisstream_ingest_health | current＋history＋ledger | 見 retention_policies | [sources/marine-air-space](sources/marine-air-space.md#aisstream) | 長駐 WebSocket worker；需 AISSTREAM_API_KEY；獨立 provider 的常駐 WebSocket |
-| `pelyr_vessels` | 海空太空 | 10 分 | 停用 | live.pelyr_vessels_current | current | 見 retention_policies | [sources/marine-air-space](sources/marine-air-space.md#pelyr_vessels) | 需 PELYR_API_KEY；免費方案每帳號每分鐘 2 次 |
+| `pelyr_vessels` | 海空太空 | 10 分 | pulse-host | live.pelyr_vessels_current | current | 見 retention_policies | [sources/marine-air-space](sources/marine-air-space.md#pelyr_vessels) | 需 PELYR_API_KEY；免費方案每帳號每分鐘 2 次 |
 | `gfw_vessel_presence` | 海空太空 | 1 日 | 停用 | live.gfw_vessel_presence_runs<br>live.gfw_vessel_presence_archive_manifests<br>live.gfw_vessel_presence_snapshots<br>live.gfw_vessel_presence_current | current＋history＋ledger（多表） | 見 retention_policies | [sources/marine-air-space](sources/marine-air-space.md#gfw_vessel_presence) | 需 GFW_ACCESS_TOKEN；舊 DAILY DB presence collector，保持 disabled |
 | `flight_fr24` | 海空太空 | 5 分 | 停用 | live.flight_positions<br>live.flight_trails | history＋trails（多表） | 見 retention_policies | [sources/marine-air-space](sources/marine-air-space.md#flight_fr24) | 2026-05 起停跑，archives silent fail 32 天屬已知問題（disabled 後預期） |
 | `flight_fr24_zone` | 海空太空 | 5 分 | pulse-host | live.flight_positions | history | 見 retention_policies | [sources/marine-air-space](sources/marine-air-space.md#flight_fr24_zone) | 與 flight_opensky 共用表（一源壞掉可能被他源新鮮度蓋過） |

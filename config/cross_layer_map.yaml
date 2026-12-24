@@ -184,8 +184,8 @@ aisstream:
 
 pelyr_vessels:
   label: 日本周邊即時船位（Pelyr）
-  enabled: false          # 先套 gis-platform mig 597，部署並設 PELYR_VESSELS_ENABLED=true 後改 true
-  deployment: disabled
+  enabled: true           # 2026-12-24 部署 pulse-host，首輪寫入 1,643 艘
+  deployment: pulse_host
   expected_interval_min: 10
   supabase_tables: [live.pelyr_vessels_current]
   s3_prefixes:

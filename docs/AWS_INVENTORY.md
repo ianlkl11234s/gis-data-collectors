@@ -59,6 +59,7 @@ Rule ID: archive-deep-270d:{collector}（每個 collector 一條，Prefix={colle
 - 2026-12-18：規則共 116 條（新增 `archive-deep-270d:tpe_flights`、`tymc_trains`、`wra_catchment_rain`、`office_queues`、`yushan_trails`，前綴皆為 `{name}/archives/`，270 天轉 DEEP_ARCHIVE；對應 HiCloud VM `external/tw_live_archive_vm/`，data-collectors #297）。改前 111 條，其餘規則 0 變動。改前完整設定備份：[`docs/aws-lifecycle-backups/2026-12-18-before-tw-live-archive.json`](./aws-lifecycle-backups/2026-12-18-before-tw-live-archive.json)
 - 2026-12-22：規則共 117 條（新增 `archive-deep-270d:taoyuan_water_level`，前綴 `taoyuan_water_level/archives/`，270 天轉 DEEP_ARCHIVE；其餘 116 條 0 變動，改前備份 `docs/aws-lifecycle-backups/2026-12-22-before-taoyuan-water-level.json`）。
 - 2026-12-22：規則共 118 條（新增 `archive-deep-270d:colife_pm25`，前綴 `colife_pm25/archives/`，270 天轉 DEEP_ARCHIVE；其餘 117 條 0 變動，改前備份 `docs/aws-lifecycle-backups/2026-12-22-before-colife-pm25.json`）。
+- 2026-12-24：規則共 119 條（新增 `archive-deep-270d:pelyr_vessels`，前綴 `pelyr_vessels/archives/`，270 天轉 DEEP_ARCHIVE；其餘 118 條 0 變動，改前備份 `docs/aws-lifecycle-backups/20261224-before-pelyr-vessels.json`）。
 - 讀 270 天以前的歸檔（例如 `scripts/backfill_vessel_watch.py`）要先 restore，見下方 Deep Archive 取回指令。
 
 ---
@@ -73,6 +74,7 @@ Rule ID: archive-deep-270d:{collector}（每個 collector 一條，Prefix={colle
 | `aisstream/raw/v1/` | AISStream raw WebSocket NDJSON + manifest | 待首次啟用盤點 | — | **永久冷 archive；不設定 prefix expiration；預設 GLACIER_IR；以 SHA-256 + HEAD 驗證後才清理本地 spool** |
 | `road_excavation/archives/` | road_excavation（道路挖掘施工，HiCloud VM） | 待首次歸檔盤點 | — | 每日 `YYYY-MM-DD.tar.gz`（內容有變才產生，非逐日；今日 −3 天以前才歸檔）；lifecycle `archive-deep-270d:road_excavation`（見上方 2026-12-04 紀錄）；S3 為唯一歷史正本 |
 | `colife_pm25/archives/` | colife_pm25（環境部 PM2.5 微型感測，pulse-host，2026-12-22 啟用） | 估計約 35 MB／日（單輪 gzip 0.25 MB × 144） | — | 每日 `YYYY-MM-DD.tar.gz`；lifecycle `archive-deep-270d:colife_pm25`；S3 為唯一歷史正本 |
+| `pelyr_vessels/archives/` | pelyr_vessels（日本周邊即時船位，pulse-host，2026-12-24 啟用） | 尚未量測（第一份歸檔後補） | — | 每日 `YYYY-MM-DD.tar.gz`；lifecycle `archive-deep-270d:pelyr_vessels`；S3 為唯一歷史正本；授權不得對外提供檔案 |
 | `tpe_flights/archives/`、`tymc_trains/archives/`、`wra_catchment_rain/archives/`、`office_queues/archives/`、`yushan_trails/archives/` | 即時資料只存原始檔（HiCloud VM `external/tw_live_archive_vm/`，2026-12-18 部署） | 部署後首次歸檔盤點（估計合計約 15 MB／日，其中航班約 12 MB） | — | 每日 `YYYY-MM-DD.tar.gz`（內含 `*.gz` 原始檔＋`heartbeat.jsonl`；今日以前才歸檔，本機只留 1 天）；`office_queues` 只有週一到週五。lifecycle `archive-deep-270d:{name}` 五條已建立（見上方 2026-12-18 紀錄）；S3 為唯一歷史正本 |
 | `taoyuan_water_level/archives/` | taoyuan_water_level（桃園市自建水位站，pulse-host，2026-12-22 啟用） | 待首次歸檔盤點 | — | 每日 `YYYY-MM-DD.tar.gz`；lifecycle `archive-deep-270d:taoyuan_water_level`；DB 只留 30 天，S3 為永久正本 |
 | `activity-sports/public_gatherings/` | 集會與活動（activity-sports，HiCloud VM，2026-12-22 啟用） | 待首次盤點 | — | `activities_YYYYMMDD.json.gz`，每天 05:34、16:34 各寫一次、同日覆寫；每份約 0.5 MB；未設 lifecycle；S3 是唯一歷史 |
