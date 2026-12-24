@@ -351,6 +351,17 @@ TABLE_MAP = {
         ],
         'upstream_time_col': 'observed_at',
     },
+    'pelyr_vessels': {
+        # 只有 current（歷史在 S3 pelyr_vessels/archives/）；站主限定，不給 AI 倉庫
+        'current': 'live.pelyr_vessels_current',
+        'current_key': 'mmsi',
+        'columns': [
+            'mmsi', 'ship_name', 'ship_type', 'imo', 'call_sign', 'destination', 'length_m',
+            'nav_status', 'speed_knots', 'course_deg', 'heading_deg', 'plausibility', 'source_id',
+            'observed_at', 'collected_at', 'geom',
+        ],
+        'upstream_time_col': 'observed_at',
+    },
     'water_reservoir': {
         'history': 'live.reservoir_status',
         'columns': [

@@ -436,9 +436,9 @@ class SupabaseWriter:
     # jma_raster／jma_ocean_env（COL-F010）：weather_raster_frames 的 upsert 刻意允許 ok→partial（收尾降級），
     #   失敗批進 buffer 後在較新的 ok 之後 replay 會把 ok 蓋回舊 partial。兩支本來就把列留在
     #   /data/state/<collector>/<產品>.json 的 pending_frames／pending_daily，DB 成功才清，下一輪重送最新狀態。
-    # colife_pm25 只寫最新值：事後補寫舊批次會把較新的值蓋掉，歷史已在 S3
+    # colife_pm25、pelyr_vessels 只寫最新值：事後補寫舊批次會把較新的值蓋掉，歷史已在 S3
     NO_BUFFER_COLLECTORS = frozenset({'jma_warnings', 'env_jp_wbgt', 'jma_raster', 'jma_ocean_env',
-                                      'colife_pm25'})
+                                      'colife_pm25', 'pelyr_vessels'})
 
     def _should_buffer(self, collector_name: str) -> bool:
         if collector_name in self.NO_BUFFER_COLLECTORS:
@@ -1990,6 +1990,16 @@ class SupabaseWriter:
             })
         return records
 
+    def _transform_pelyr_vessels(self, result: dict, ts: datetime) -> list[dict]:
+        """日本周邊即時船位（Pelyr）→ live.pelyr_vessels_current。欄位已由 collector 正規化。"""
+        records = []
+        for r in result.get('data', []):
+            row = {k: v for k, v in r.items() if k not in ('latitude', 'longitude')}
+            row['collected_at'] = ts.isoformat()
+            row['geom'] = f"SRID=4326;POINT({r['longitude']} {r['latitude']})"
+            records.append(row)
+        return records
+
     def _transform_er_hospital_realtime(self, result: dict, ts: datetime) -> list[dict]:
         """健保署重度級急救責任醫院急診即時量能。
 
@@ -2907,6 +2917,7 @@ class SupabaseWriter:
         'air_quality_imagery': _transform_air_quality_imagery,
         'air_quality': _transform_air_quality,
         'colife_pm25': _transform_colife_pm25,
+        'pelyr_vessels': _transform_pelyr_vessels,
         'air_quality_microsensors': _transform_air_quality_microsensors,
         'taichung_microsensors': _transform_air_quality_microsensors,  # 同表同欄位，source 由 collector 帶
         'waste_positions': _transform_waste_positions,

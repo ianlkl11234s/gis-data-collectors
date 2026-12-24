@@ -69,6 +69,7 @@ from .satellite import SatelliteCollector
 from .satellite_passes_daily import SatellitePassesDailyCollector
 from .ship_ais import ShipAISCollector
 from .aisstream import AISStreamCollector
+from .pelyr_vessels import PelyrVesselsCollector
 from .gfw_vessel_presence import GFWVesselPresenceCollector
 from .ship_tdx import ShipTDXCollector
 from .temperature import TemperatureGridCollector
@@ -156,6 +157,7 @@ COLLECTOR_REGISTRY: Tuple[CollectorEntry, ...] = (
     CollectorEntry(ShipTDXCollector, "Ship TDX 收集器", "SHIP_TDX"),
     CollectorEntry(ShipAISCollector, "Ship AIS 收集器", "SHIP_AIS"),
     CollectorEntry(AISStreamCollector, "AISStream 長駐收集器", "AISSTREAM", ("AISSTREAM_API_KEY",), True),
+    CollectorEntry(PelyrVesselsCollector, "日本周邊即時船位（Pelyr）收集器", "PELYR_VESSELS", ("PELYR_API_KEY",)),
     CollectorEntry(GFWVesselPresenceCollector, "GFW 船舶 presence 每日收集器", "GFW_VESSEL_PRESENCE", ("GFW_ACCESS_TOKEN",)),
     CollectorEntry(FlightFR24Collector, "Flight FR24 收集器", "FLIGHT_FR24"),
     CollectorEntry(FlightFR24ZoneCollector, "FR24 Zone 收集器", "FLIGHT_FR24_ZONE"),
