@@ -194,6 +194,27 @@ def test_collector_dropped_from_check_is_cleared_silently(sent):
     assert alerting.load_state()["entries"] == {}
 
 
+def test_quiet_finding_keeps_state_but_sends_nothing(sent):
+    """known_issue：🔴、⏳、✅ 都不送，但留紀錄給日報；拿掉標記後仍停更就補送 🔴。"""
+    q = lambda stale: {**F("ais", stale), "quiet": True}
+    alerting.update_staleness([q(True)], now=NOW)
+    alerting.update_staleness([q(True)], now=NOW + timedelta(hours=25))
+    assert sent == [] and "stale:ais" in alerting.load_state()["entries"]
+    alerting.update_staleness([F("ais", True)], now=NOW + timedelta(hours=26))
+    assert len(sent) == 1 and sent[0].startswith("🔴")
+    alerting.update_staleness([q(False)], now=NOW + timedelta(hours=27))
+    assert len(sent) == 1 and alerting.load_state()["entries"] == {}
+
+
+def test_run_known_issue_is_quiet_others_still_alert(sent, watch_env, monkeypatch):
+    cmap = {**CMAP, "youbike": {**CMAP["youbike"], "known_issue": "上游停更"}}
+    monkeypatch.setattr(monitoring, "load_cross_layer_map", lambda: cmap)
+    w = StalenessWatch([C("youbike", 15), C("earthquake", 5)], now=DAY_AGO)
+    msgs = w.run(now=NOW)
+    assert len(msgs) == 1 and "earthquake" in msgs[0] and "youbike" not in msgs[0]
+    assert "stale:youbike" in alerting.load_state()["entries"]
+
+
 def test_failures_alone_never_send(sent):
     for i in range(60):
         alerting.collector_failed("bus", "HTTP 500", interval_minutes=2, now=NOW + timedelta(minutes=2 * i))

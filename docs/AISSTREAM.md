@@ -1,5 +1,9 @@
 # AISStream 長駐收集器
 
+> ⚠️ 上游 2026-12-31（UTC）永久停止服務，現有金鑰失效（[官網](https://aisstream.io/)、
+> [維護者確認](https://github.com/aisstream/issues/issues/387)）。關閉前供應斷斷續續，收集器照跑，
+> 停更不送即時告警（`cross_layer_map.yaml` 的 `known_issue`）。
+
 ## 目的
 
 `workers/aisstream.py` 是獨立於航港局 `ship_ais` 的 AISStream provider pipeline。

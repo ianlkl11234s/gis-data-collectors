@@ -140,9 +140,11 @@ class StalenessWatch:
             if plan is None:
                 continue
             mem = activity.get(name, {})
-            findings.append(evaluate(
+            finding = evaluate(
                 plan,
                 _latest(mem.get("write"), saved["last_write"].get(name)),
                 _latest(mem.get("success"), saved["last_success"].get(name)),
-                self.started_at, now))
+                self.started_at, now)
+            finding["quiet"] = bool((cmap.get(name) or {}).get("known_issue"))
+            findings.append(finding)
         return alerting.update_staleness(findings, now=now, expected=self._expected_names())
