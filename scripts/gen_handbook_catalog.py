@@ -85,7 +85,7 @@ SOURCES_DOC = {
     "nusc_gamma_radiation": "water-env", "openaq": "water-env",
     # 海空太空
     "ship_ais": "marine-air-space", "ship_tdx": "marine-air-space",
-    "aisstream": "marine-air-space", "gfw_vessel_presence": "marine-air-space",
+    "aisstream": "marine-air-space", "pelyr_vessels": "marine-air-space", "gfw_vessel_presence": "marine-air-space",
     "flight_fr24": "marine-air-space", "flight_fr24_zone": "marine-air-space",
     "flight_opensky": "marine-air-space", "satellite": "marine-air-space",
     "satellite_passes_daily": "marine-air-space", "launch": "marine-air-space",

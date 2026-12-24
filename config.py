@@ -201,7 +201,7 @@ COLLECTOR_RETENTION_OVERRIDES = {
                  'water_reservoir_daily_ops', 'news_events', 'cwa_marine_observation',
                  'isohe_port_marine', 'cloudflare_radar', 'ioda_internet_health',
                  'ripe_atlas_internet_health', 'global_events',
-                 'colife_pm25')
+                 'colife_pm25', 'pelyr_vessels')
     if os.getenv(f'{name.upper()}_ARCHIVE_RETENTION_DAYS')
 }
 # High-volume marine snapshots use the documented three-day local recovery
@@ -213,6 +213,7 @@ for _jma_name in ('jma_amedas', 'jma_warnings', 'jma_quake', 'jma_raster', 'jma_
     COLLECTOR_RETENTION_OVERRIDES.setdefault(_jma_name, 2)
 # colife_pm25 一輪約 1 萬列 JSON、每 10 分鐘一輪：本地只撐到歸檔驗證完成
 COLLECTOR_RETENTION_OVERRIDES.setdefault('colife_pm25', 2)
+COLLECTOR_RETENTION_OVERRIDES.setdefault('pelyr_vessels', 2)  # 同上：每 10 分鐘約 2 千列
 COLLECTOR_RETENTION_OVERRIDES.setdefault('cloudflare_radar', 3)
 COLLECTOR_RETENTION_OVERRIDES.setdefault('ioda_internet_health', 3)
 COLLECTOR_RETENTION_OVERRIDES.setdefault('ripe_atlas_internet_health', 3)
@@ -431,6 +432,7 @@ _COLLECTOR_TOGGLES = (
     ('AIR_QUALITY',                  False, 60),
     ('AIR_QUALITY_MICROSENSORS',     False, 5),
     ('COLIFE_PM25',                  False, 10),  # 民生公共物聯網環境部 PM2.5 微型感測 → live.micro_sensor_current source='colife_epa'（只留最新值；先套 gis-platform mig 595 再開）
+    ('PELYR_VESSELS',                False, 10),  # 日本周邊即時船位（Pelyr 免費版，站主限定）→ live.pelyr_vessels_current（只留最新值；先套 gis-platform mig 597 再開）
     ('TAICHUNG_MICROSENSORS',        False, 10),  # ⚠️ 2026-12-11 起改跑 HiCloud VM（external/taichung_microsensors_vm/），VM 驗證後 pulse-host 設 false。COL-MICRO-1：臺中市微型感測（data.gov.tw 152428，免金鑰，上游每 10 分鐘）→ live.micro_sensor_readings source='taichung'
     ('WATER_RESERVOIR',              False, 60),   # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；水庫水情＋基本資料
     ('RIVER_WATER_LEVEL',            False, 10),   # ⚠️ 2026-11-30 起跑 HiCloud VM（external/wra_vm/），pulse-host 維持 false；河川水位
@@ -845,6 +847,10 @@ TAICHUNG_MICROSENSORS_MAX_AGE_MIN = int(os.getenv('TAICHUNG_MICROSENSORS_MAX_AGE
 COLIFE_PM25_OUTLIER = float(os.getenv('COLIFE_PM25_OUTLIER', '500'))
 COLIFE_PM25_MAX_AGE_MIN = int(os.getenv('COLIFE_PM25_MAX_AGE_MIN', '60'))
 COLIFE_PM25_MAX_PAGES = int(os.getenv('COLIFE_PM25_MAX_PAGES', '30'))
+
+# 日本周邊即時船位（collectors/pelyr_vessels.py）：免費方案每分鐘 2 次，一輪呼叫上限要能在間隔內跑完
+PELYR_API_KEY = os.getenv('PELYR_API_KEY', '')
+PELYR_VESSELS_MAX_CALLS = int(os.getenv('PELYR_VESSELS_MAX_CALLS', '12'))
 
 # 垃圾車 GPS — 城市清單與 quiet hours
 # 已驗證可打的 3 個城市：Kaohsiung / NewTaipei / Tainan（台北無公開 GPS API）

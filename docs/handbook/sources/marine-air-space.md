@@ -36,6 +36,15 @@ AISStream WebSocket（獨立 provider，五個區域 bbox）。
   - Disk IO 第三輪評估過「逐筆寫改成批次寫」，結論是省不到 IO，所以沒做（gis-platform（private）`docs/research/2026-10-16-disk-io-round3.md` 第 18 行：整體約 0.4 GB/天，判為不值得做）。
 - 細節：[`docs/AISSTREAM.md`](../../AISSTREAM.md)；上游：analytics `aisstream/gotchas.md`（去重、observed vs received、watchdog）。
 
+### pelyr_vessels
+日本周邊即時船位（Pelyr HTTPS API 免費方案，岸台為主）。
+
+- 頻率／位置：每 10 分鐘，pulse-host。預設停用。需 `PELYR_API_KEY`；每帳號每分鐘只有 2 次，同一把 key 不要拿去別處輪詢。
+- 寫入：`live.pelyr_vessels_current`（只留每艘最新一筆，gis-platform mig 597），歷史在 S3 `pelyr_vessels/archives/`。
+- 切格：三個起始格，回 `truncated` 就對半切；呼叫次數用完仍截斷時照寫，並在 log 與 `truncated_boxes` 標明不完整。
+- 授權：Pelyr Data Licence 2.0，免費方案限非商用、畫面要署名，**不得以檔案或會回傳船位的介面提供給第三人**，所以前端是站主限定、不寫公開 R2、不進 AI 倉庫。
+- 覆蓋：沖繩到九州之間幾乎沒有船，是岸台收不到，不是沒有船。
+
 ### gfw_vessel_presence
 Global Fishing Watch 4Wings 每日 presence（舊版 DB collector）。
 
