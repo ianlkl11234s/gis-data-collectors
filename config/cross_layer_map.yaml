@@ -19,6 +19,8 @@
 #   s3_prefixes           : 該 collector 在 S3 上的歸檔路徑（用於檢查 daily tar.gz 是否健康）
 #   critical              : 日報加重標記（critical 表 DEAD → 整體 🔴、S3 歸檔落後才檢查）；
 #                           不影響即時告警——即時 🔴 一律看「多久沒新資料」（tasks/staleness_watch.py）
+#   known_issue           : 一句原因；已確認、我們無事可做的上游問題才標。不送即時 🔴／⏳／✅，
+#                           日報改列「已知、不用處理」
 #   notes                 : 自由備註
 
 # ─────────────────────────────────────────────────────────
@@ -163,6 +165,7 @@ isohe_port_marine:
 
 aisstream:
   label: AISStream 船舶串流
+  known_issue: 上游 2026-12-31 停止服務，關閉前供應斷斷續續
   enabled: true  # 2026-11-09 起 worker 每分鐘隨 ingest_health 寫同名 collector_status（有新船位寫入才算成功，DIO-4）
   deployment: pulse_host
   expected_interval_min: 1

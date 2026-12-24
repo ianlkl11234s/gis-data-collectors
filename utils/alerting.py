@@ -494,6 +494,7 @@ def update_staleness(findings: list[dict], now: Optional[datetime] = None, *,
 
     findings：這一輪有檢查的收集器，每筆
       {name, stale: bool, last_at: datetime|None, threshold_min: int, basis: 'write'|'success'}
+    findings 可帶 quiet=True（cross_layer_map 標 known_issue）：照常記狀態供日報列「已知」，不送即時訊息。
     沒出現在 findings 的 stale:* 告警（停用、季節外）安靜收掉，只進日報「已恢復」。
     findings 可帶 last_success／last_write（datetime）：存進狀態檔，重啟後沿用（行程內紀錄會歸零）。
     狀態檔只保留這一輪有檢查的收集器（有界）。
@@ -523,8 +524,9 @@ def update_staleness(findings: list[dict], now: Optional[datetime] = None, *,
             seen.add(key)
             entry = entries.get(key)
             line = _stale_line(f, now)
+            quiet = bool(f.get("quiet"))
             if f.get("stale"):
-                if entry is not None and not entry.get("notified_red"):
+                if entry is not None and not entry.get("notified_red") and not quiet:
                     entry["notified_red"] = True  # 上次 🔴 沒送出去 → 這輪重送
                     started.append((name, line))
                 elif entry is None:
@@ -532,10 +534,11 @@ def update_staleness(findings: list[dict], now: Optional[datetime] = None, *,
                     entry = entries[key] = {
                         "state": "alerting", "kind": "stale", "name": name, "level": RED,
                         "first_seen": _now(first).isoformat(), "alerted_at": now.isoformat(),
-                        "notified_red": True, "still_down_sent": False, "basis": f.get("basis"),
+                        "notified_red": not quiet, "still_down_sent": False, "basis": f.get("basis"),
                     }
-                    started.append((name, line))
-                elif _still_down_due(entry, now):
+                    if not quiet:
+                        started.append((name, line))
+                elif not quiet and _still_down_due(entry, now):
                     entry["still_down_sent"] = True
                     still.append(name)
                 entry["last_text"] = f"收集器 {display_name(name)} {line}"
@@ -544,7 +547,8 @@ def update_staleness(findings: list[dict], now: Optional[datetime] = None, *,
                 first = _parse(entry.get("first_seen")) or now
                 _record_resolved(state, key, entry, now)
                 entries.pop(key, None)
-                recovered.append((name, _fmt_duration(now - first)))
+                if not quiet:
+                    recovered.append((name, _fmt_duration(now - first)))
         for key in [k for k, e in entries.items() if e.get("kind") == "stale" and k not in seen]:
             _record_resolved(state, key, entries[key], now)
             entries.pop(key, None)
