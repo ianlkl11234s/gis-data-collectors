@@ -189,7 +189,7 @@ pelyr_vessels:
   expected_interval_min: 10
   supabase_tables: [live.pelyr_vessels_current]
   s3_prefixes:
-    - {prefix: pelyr_vessels/archives/, expected_daily: false}
+    - {prefix: pelyr_vessels/archives/, expected_daily: true}
   critical: false
   notes: 免費方案每帳號每分鐘 2 次；非商用、站主限定，不得以檔案或公開介面提供船位（Pelyr Data Licence 2.0 §3.3）
 

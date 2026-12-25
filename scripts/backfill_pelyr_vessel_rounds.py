@@ -72,6 +72,14 @@ def existing_minutes(cur, start: datetime, end: datetime) -> set[datetime]:
     return {r[0].astimezone(TAIPEI) for r in cur.fetchall()}
 
 
+PROFILES_UPSERT_SQL = (
+    f"INSERT INTO live.pelyr_vessel_profiles AS t (mmsi, {', '.join(PROFILE_COLS)}, changed_at, last_seen_at)"
+    " VALUES %s ON CONFLICT (mmsi) DO UPDATE SET "
+    + ", ".join(f"{c} = COALESCE(EXCLUDED.{c}, t.{c})" for c in PROFILE_COLS)
+    + ", changed_at = EXCLUDED.changed_at, last_seen_at = EXCLUDED.last_seen_at"
+    " WHERE t.last_seen_at < EXCLUDED.last_seen_at")
+
+
 def write_day(conn, rounds: list[tuple[datetime, dict]], profiles: dict[int, dict]) -> int:
     from psycopg2.extras import execute_values
     with conn, conn.cursor() as cur:   # 一天一個交易
@@ -82,12 +90,10 @@ def write_day(conn, rounds: list[tuple[datetime, dict]], profiles: dict[int, dic
             [(t, 0, len(r["mmsi"]), r["mmsi"], r["lat_e5"], r["lng_e5"], r["age_s"], r["sog_dkn"], r["cog_deg"]) for t, r in rounds],
             template="(%s,%s,%s,%s::integer[],%s::integer[],%s::integer[],%s::smallint[],%s::smallint[],%s::smallint[])",
             page_size=20, fetch=True)
-        # 已有的船舶資料比歸檔新，不覆蓋
-        execute_values(
-            cur,
-            f"INSERT INTO live.pelyr_vessel_profiles (mmsi, {', '.join(PROFILE_COLS)}, changed_at, last_seen_at)"
-            " VALUES %s ON CONFLICT (mmsi) DO NOTHING",
-            [(m, *(p[c] for c in PROFILE_COLS), p["seen"], p["seen"]) for m, p in profiles.items()])
+        # 規則同 mig 598 觸發器：缺值保留舊值（COALESCE）；只有歸檔「比現有更新」才覆蓋，
+        # 所以由舊到新逐日補時後面的日子會往前推，已有更新的線上資料則不被蓋掉（Codex review PR #322）
+        execute_values(cur, PROFILES_UPSERT_SQL,
+                       [(m, *(p[c] for c in PROFILE_COLS), p["seen"], p["seen"]) for m, p in profiles.items()])
         return len(written)
 
 

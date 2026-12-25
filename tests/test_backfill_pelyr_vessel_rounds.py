@@ -66,3 +66,36 @@ def test_missing_and_expired_days(tmp_path, capsys):
     assert bf.main(["--from", str(DAY), "--to", str(DAY), "--archive-dir", str(tmp_path)]) == 1
     out = capsys.readouterr().out
     assert "超過保留期" in out and "沒有歸檔" in out
+
+
+def test_profiles_upsert_prefers_newer_and_keeps_known_values(monkeypatch):
+    """逐日由舊到新補：後面日子的新名稱／last_seen_at 要推進，但不可蓋掉比歸檔更新的現有資料（Codex review PR #322）。"""
+    import sys
+    import types
+    from unittest.mock import MagicMock
+
+    calls = []
+
+    def fake_execute_values(cur, sql, rows, **kw):
+        calls.append((sql, rows))
+        return [(1,)] * len(rows) if kw.get("fetch") else None
+    extras = types.ModuleType("psycopg2.extras")
+    extras.execute_values = fake_execute_values
+    monkeypatch.setitem(sys.modules, "psycopg2", types.ModuleType("psycopg2"))
+    monkeypatch.setitem(sys.modules, "psycopg2.extras", extras)
+
+    conn = MagicMock()
+    conn.__enter__ = MagicMock(return_value=conn)
+    conn.__exit__ = MagicMock(return_value=False)
+    p = {}
+    bf.merge_profiles(p, _t(1, 0), [_row("799999001", _t(1, 0), ship_name="NEW")])
+    bf.write_day(conn, [], p)
+
+    sql, rows = calls[-1]
+    assert "DO NOTHING" not in sql
+    assert "INSERT INTO live.pelyr_vessel_profiles AS t" in sql
+    for c in bf.PROFILE_COLS:
+        assert f"{c} = COALESCE(EXCLUDED.{c}, t.{c})" in sql  # 缺值保留舊值
+    assert "last_seen_at = EXCLUDED.last_seen_at" in sql and "changed_at = EXCLUDED.changed_at" in sql
+    assert sql.rstrip().endswith("WHERE t.last_seen_at < EXCLUDED.last_seen_at")  # 更新的現有資料不被蓋
+    assert rows[0][0] == 799999001 and rows[0][-1] == _t(1, 0)

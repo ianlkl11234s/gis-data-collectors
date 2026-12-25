@@ -297,3 +297,24 @@ def test_unconfigured_telegram_is_not_retried(monkeypatch):
     monkeypatch.setattr(config, "TELEGRAM_CHAT_ID", "", raising=False)
     alerting.raise_alert("backup", alerting.RED, "備份失敗", now=T0)
     assert alerting.load_state()["entries"]["backup"]["notified_red"] is True
+
+
+def test_deferred_first_red_restarts_still_down_clock(sent):
+    """quiet（known_issue）期間建檔、之後才補送的 🔴：⏳ 從 🔴 實際送出起算，不是從建檔起算（Codex review PR #319）。"""
+    f = {"name": "bus", "stale": True, "basis": "write", "threshold_min": 30, "last_at": T0 - timedelta(hours=1)}
+    alerting.update_staleness([{**f, "quiet": True}], now=T0)
+    t_red = T0 + timedelta(hours=30)  # quiet 解除，超過 24h 後才補送 🔴
+    alerting.update_staleness([f], now=t_red)
+    assert [m[:1] for m in sent] == ["🔴"]
+    alerting.update_staleness([f], now=t_red + timedelta(minutes=15))
+    assert [m[:1] for m in sent] == ["🔴"]  # 不可立刻補一則 ⏳
+    alerting.update_staleness([f], now=t_red + timedelta(hours=25))
+    assert [m[:1] for m in sent] == ["🔴", "⏳"]
+
+
+def test_escalation_to_red_restarts_still_down_clock(sent):
+    alerting.raise_alert("backup", alerting.YELLOW, "備份慢", now=T0)
+    t_red = T0 + timedelta(hours=30)
+    alerting.raise_alert("backup", alerting.RED, "備份失敗", now=t_red)
+    alerting.raise_alert("backup", alerting.RED, "備份失敗", now=t_red + timedelta(minutes=15))
+    assert [m[:1] for m in sent] == ["🔴"]

@@ -28,6 +28,8 @@ PAGE_MAX = 1000
 MIN_CALL_GAP_SEC = 31.0
 # 西, 南, 東, 北：九州與瀨戶內海／本州中部與關東／東北與北海道（邊界相接，重複的船用 MMSI 去重）
 SEED_BOXES = ((128.5, 30.0, 137.0, 36.0), (137.0, 30.0, 146.0, 36.0), (135.0, 36.0, 146.0, 46.0))
+MAX_RETRIES = 2  # 暫時性失敗（逾時／連線／429／5xx）每格最多再試 2 次；每次嘗試都算進 MAX_CALLS
+RETRY_AFTER_CAP_SEC = 60.0  # Retry-After 照辦但最多等這麼久（COLLECT_TIMEOUT 要蓋得住）
 MAX_AGE = timedelta(hours=1)
 MAX_FUTURE = timedelta(minutes=10)
 
@@ -96,8 +98,9 @@ def normalize(v: dict, now: datetime) -> tuple[Optional[dict], str]:
 class PelyrVesselsCollector(BaseCollector):
     name = "pelyr_vessels"
     interval_minutes = config.PELYR_VESSELS_INTERVAL
-    # 最多 MAX_CALLS 次、每次間隔 31 秒，再留一次請求逾時
-    COLLECT_TIMEOUT = int(config.PELYR_VESSELS_MAX_CALLS * (MIN_CALL_GAP_SEC + 5)) + 120
+    # 重試也算在 MAX_CALLS 內：最壞每次嘗試 = 等 max(間隔, Retry-After 上限) + 一次請求逾時
+    COLLECT_TIMEOUT = int(config.PELYR_VESSELS_MAX_CALLS
+                          * (max(MIN_CALL_GAP_SEC, RETRY_AFTER_CAP_SEC) + config.REQUEST_TIMEOUT)) + 120
 
     def __init__(self, sleep: Callable[[float], None] = time.sleep):
         super().__init__()
@@ -112,19 +115,50 @@ class PelyrVesselsCollector(BaseCollector):
     def require_db_write(self) -> bool:
         return True
 
-    def _fetch(self, box: tuple) -> dict:
+    def _wait_gap(self, extra: float = 0.0) -> None:
+        """距上次呼叫至少 MIN_CALL_GAP_SEC；extra（Retry-After）只會讓等待更長，不會更短。"""
+        wait = extra
         if self._last_call is not None:
-            wait = MIN_CALL_GAP_SEC - (time.monotonic() - self._last_call)
-            if wait > 0:
-                self._sleep(wait)
-        self._last_call = time.monotonic()
-        r = self._session.get(API_URL, params={"bbox": ",".join(f"{x:g}" for x in box), "max": PAGE_MAX},
-                              timeout=config.REQUEST_TIMEOUT)
-        r.raise_for_status()
-        d = r.json()
-        if not isinstance(d, dict) or not isinstance(d.get("vessels"), list) or not isinstance(d.get("truncated"), bool):
-            raise RuntimeError("Pelyr 回應格式不對：缺 vessels 或 truncated")
-        return d
+            wait = max(wait, MIN_CALL_GAP_SEC - (time.monotonic() - self._last_call))
+        if wait > 0:
+            self._sleep(wait)
+
+    @staticmethod
+    def _retryable(exc: Exception) -> bool:
+        if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+            return True
+        resp = getattr(exc, "response", None)
+        code = getattr(resp, "status_code", None)
+        return isinstance(exc, requests.HTTPError) and isinstance(code, int) and (code == 429 or 500 <= code < 600)
+
+    def _fetch(self, box: tuple, max_attempts: int = 1 + MAX_RETRIES) -> dict:
+        """打一格；暫時性失敗在 max_attempts 內重試。d["_attempts"] 是實際打了幾次（全算額度）。
+        重試用盡仍失敗就 raise（整輪不寫，與原行為一致）。格式不對不重試。"""
+        extra = 0.0
+        for attempt in range(1, max(1, max_attempts) + 1):
+            self._wait_gap(extra)
+            extra = 0.0
+            self._last_call = time.monotonic()
+            try:
+                r = self._session.get(API_URL, params={"bbox": ",".join(f"{x:g}" for x in box), "max": PAGE_MAX},
+                                      timeout=config.REQUEST_TIMEOUT)
+                r.raise_for_status()
+            except requests.RequestException as e:
+                if attempt >= max_attempts or not self._retryable(e):
+                    raise
+                ra = getattr(getattr(e, "response", None), "headers", None)
+                try:
+                    extra = min(max(float(ra.get("Retry-After")), 0.0), RETRY_AFTER_CAP_SEC) if ra else 0.0
+                except (TypeError, ValueError):
+                    extra = 0.0
+                print(f"[{self.name}] ⚠ {list(box)} 第 {attempt} 次失敗（{type(e).__name__}），重試")
+                continue
+            d = r.json()
+            if not isinstance(d, dict) or not isinstance(d.get("vessels"), list) or not isinstance(d.get("truncated"), bool):
+                raise RuntimeError("Pelyr 回應格式不對：缺 vessels 或 truncated")
+            d["_attempts"] = attempt
+            return d
+        raise AssertionError("unreachable")
 
     def collect(self, now: Optional[datetime] = None) -> dict:
         if not config.PELYR_API_KEY:
@@ -134,8 +168,10 @@ class PelyrVesselsCollector(BaseCollector):
         skipped: dict[str, int] = {}
         while queue:
             box = queue.pop(0)
-            d = self._fetch(box)
-            calls += 1
+            # 額度內還要留給佇列裡每格各 1 次；重試只用剩下的
+            d = self._fetch(box, max_attempts=max(1, min(1 + MAX_RETRIES,
+                                                         config.PELYR_VESSELS_MAX_CALLS - calls - len(queue))))
+            calls += d["_attempts"]
             raw += len(d["vessels"])
             ref = now or datetime.now(timezone.utc)
             for v in d["vessels"]:
