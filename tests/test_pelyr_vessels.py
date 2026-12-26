@@ -107,3 +107,75 @@ def test_writer_columns_match_and_never_replays(monkeypatch):
     assert "history" not in cfg and set(rows[0]) == set(cfg["columns"])
     assert rows[0]["geom"] == "SRID=4326;POINT(139.7 35.1)"
     assert "pelyr_vessels" in SupabaseWriter.NO_BUFFER_COLLECTORS
+
+
+# ── 暫時性失敗重試（Codex review PR #320）──
+import requests  # noqa: E402
+
+
+def _http_error(code, retry_after=None):
+    resp = MagicMock(status_code=code, headers={"Retry-After": retry_after} if retry_after else {})
+    return requests.HTTPError(f"{code}", response=resp)
+
+
+def _bad(exc):
+    return MagicMock(raise_for_status=MagicMock(side_effect=exc))
+
+
+def _ok(p):
+    return MagicMock(json=MagicMock(return_value=p))
+
+
+def _seq(monkeypatch, *responses):
+    c = collector(monkeypatch)
+    c._session.get.side_effect = list(responses)
+    return c
+
+
+@pytest.mark.parametrize("exc", [requests.Timeout("t"), requests.ConnectionError("c"), _http_error(503), _http_error(429)])
+def test_transient_failure_is_retried_and_counts_toward_budget(monkeypatch, exc):
+    c = _seq(monkeypatch, _bad(exc), _ok(page(VESSEL)), _ok(page()), _ok(page()))
+    r = c.collect(now=NOW)
+    assert r["calls"] == 4 and r["vessel_count"] == 1  # 重試那次也算額度
+    assert c._session.get.call_count == 4
+    assert all(k.args[0] >= 0 for k in c._sleep.call_args_list)
+
+
+def test_retry_respects_gap_and_retry_after(monkeypatch):
+    c = _seq(monkeypatch, _bad(_http_error(429, "50")), _ok(page(VESSEL)), _ok(page()), _ok(page()))
+    c.collect(now=NOW)
+    waits = [k.args[0] for k in c._sleep.call_args_list]
+    assert waits[0] == 50 and all(w >= 1 for w in waits[:1])  # Retry-After 大於間隔剩餘時照辦
+    c2 = _seq(monkeypatch, _bad(_http_error(429, "1")), _ok(page(VESSEL)), _ok(page()), _ok(page()))
+    c2.collect(now=NOW)
+    # Retry-After 小於間隔：仍至少等到 31 秒間隔（time.monotonic 幾乎沒走）
+    assert c2._sleep.call_args_list[0].args[0] > 25
+
+
+def test_retries_are_bounded_then_raise(monkeypatch):
+    c = _seq(monkeypatch, *[_bad(requests.Timeout("t"))] * 5)
+    with pytest.raises(requests.Timeout):
+        c.collect(now=NOW)
+    assert c._session.get.call_count == 3  # 1 次 + 2 次重試
+
+
+def test_non_transient_status_is_not_retried(monkeypatch):
+    c = _seq(monkeypatch, _bad(_http_error(401)), _ok(page()))
+    with pytest.raises(requests.HTTPError):
+        c.collect(now=NOW)
+    assert c._session.get.call_count == 1
+
+
+def test_retries_never_exceed_total_call_budget(monkeypatch):
+    monkeypatch.setattr(config, "PELYR_VESSELS_MAX_CALLS", 3)
+    # 預算 3、佇列還有 2 格 → 第一格只能打 1 次（不准重試吃掉後面格子的額度）
+    c = _seq(monkeypatch, _bad(requests.Timeout("t")), _ok(page()), _ok(page()))
+    with pytest.raises(requests.Timeout):
+        c.collect(now=NOW)
+    assert c._session.get.call_count == 1
+
+
+def test_collect_timeout_covers_worst_case():
+    from collectors.pelyr_vessels import RETRY_AFTER_CAP_SEC, PelyrVesselsCollector as P
+    worst = config.PELYR_VESSELS_MAX_CALLS * (max(MIN_CALL_GAP_SEC, RETRY_AFTER_CAP_SEC) + config.REQUEST_TIMEOUT)
+    assert P.COLLECT_TIMEOUT >= worst

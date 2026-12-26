@@ -51,6 +51,16 @@ def test_profiles_keep_last_known_value():
     bf.merge_profiles(p, _t(1, 0), [_row("799999001", _t(1, 0), ship_name="SYNTH")])
     bf.merge_profiles(p, _t(1, 10), [_row("799999001", _t(1, 9))])
     assert p[799999001]["ship_name"] == "SYNTH" and p[799999001]["seen"] == _t(1, 10)
+    assert p[799999001]["_seen"]["ship_name"] == _t(1, 0)  # 欄位時間不被後來的空值推進
+
+
+def test_profile_field_provenance_codex_scenario():
+    """Codex PR #323：名稱 OLD@10:00、12:00 名稱為空 → 欄位時間 10:00、整艘 12:00。"""
+    p = {}
+    bf.merge_profiles(p, _t(10, 0), [_row("799999001", _t(10, 0), ship_name="OLD")])
+    bf.merge_profiles(p, _t(12, 0), [_row("799999001", _t(12, 0))])
+    v = p[799999001]
+    assert v["ship_name"] == "OLD" and v["_seen"] == {"ship_name": _t(10, 0)} and v["seen"] == _t(12, 0)
 
 
 def test_default_is_dry_run(tmp_path, monkeypatch, capsys):
@@ -66,3 +76,39 @@ def test_missing_and_expired_days(tmp_path, capsys):
     assert bf.main(["--from", str(DAY), "--to", str(DAY), "--archive-dir", str(tmp_path)]) == 1
     out = capsys.readouterr().out
     assert "超過保留期" in out and "沒有歸檔" in out
+
+
+def test_profiles_upsert_prefers_newer_and_keeps_known_values(monkeypatch):
+    """逐日由舊到新補：後面日子的新名稱／last_seen_at 要推進，但不可蓋掉比歸檔更新的現有資料（Codex review PR #322）。"""
+    import sys
+    import types
+    from unittest.mock import MagicMock
+
+    calls = []
+
+    def fake_execute_values(cur, sql, rows, **kw):
+        calls.append((sql, rows))
+        return [(1,)] * len(rows) if kw.get("fetch") else None
+    extras = types.ModuleType("psycopg2.extras")
+    extras.execute_values = fake_execute_values
+    monkeypatch.setitem(sys.modules, "psycopg2", types.ModuleType("psycopg2"))
+    monkeypatch.setitem(sys.modules, "psycopg2.extras", extras)
+
+    conn = MagicMock()
+    conn.__enter__ = MagicMock(return_value=conn)
+    conn.__exit__ = MagicMock(return_value=False)
+    p = {}
+    bf.merge_profiles(p, _t(1, 0), [_row("799999001", _t(1, 0), ship_name="NEW")])
+    bf.write_day(conn, [], p)
+
+    sql, rows = calls[-1]
+    assert "DO NOTHING" in sql and "UPDATE live.pelyr_vessel_profiles AS t" in sql
+    for c in bf.PROFILE_COLS:  # 欄位自己的時間比現有 last_seen_at 新才採用；缺值保留舊值
+        assert f"{c} = CASE WHEN v.{c}_seen > t.last_seen_at THEN COALESCE(v.{c}, t.{c}) ELSE t.{c} END" in sql
+    assert "last_seen_at = GREATEST(t.last_seen_at, v.seen)" in sql
+    assert "COALESCE(EXCLUDED" not in sql and "WHERE t.last_seen_at < EXCLUDED" not in sql
+    assert rows[0][0] == 799999001 and rows[0][1] == "NEW" and rows[0][-1] == _t(1, 0)
+    assert len(rows[0]) == 1 + 2 * len(bf.PROFILE_COLS) + 1
+    assert rows[0][1 + len(bf.PROFILE_COLS)] == _t(1, 0)  # ship_name_seen
+    assert rows[0][2 + len(bf.PROFILE_COLS)] is None      # ship_type 從未看到
+    assert bf.PROFILES_UPSERT_TEMPLATE.count("%s") == len(rows[0])

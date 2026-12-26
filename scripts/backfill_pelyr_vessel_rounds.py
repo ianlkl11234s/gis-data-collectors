@@ -61,15 +61,39 @@ def build_round(collected_at: datetime, rows: list[dict], last_seen: dict[int, d
 
 
 def merge_profiles(profiles: dict[int, dict], collected_at: datetime, rows: list[dict]) -> None:
+    """每個欄位保留最後一個非空值，並記下「該欄位」是何時看到的（_seen[col]）；seen＝整艘最後出現時間。
+    欄位時間必須分開記：舊名稱 10:00、12:00 名稱為空 → 名稱是 (舊, 10:00)，不是 (舊, 12:00)（Codex review PR #323）。"""
     for r in rows:
-        p = profiles.setdefault(int(r["mmsi"]), dict.fromkeys(PROFILE_COLS))
-        p.update({c: r[c] for c in PROFILE_COLS if r.get(c) is not None}, seen=collected_at)
+        p = profiles.setdefault(int(r["mmsi"]), {**dict.fromkeys(PROFILE_COLS), "_seen": {}})
+        for c in PROFILE_COLS:
+            if r.get(c) is not None:
+                p[c] = r[c]
+                p["_seen"][c] = collected_at
+        p["seen"] = collected_at
 
 
 def existing_minutes(cur, start: datetime, end: datetime) -> set[datetime]:
     cur.execute("SELECT DISTINCT date_trunc('minute', collected_at) FROM live.pelyr_vessel_rounds"
                 " WHERE collected_at >= %s AND collected_at < %s", (start, end))
     return {r[0].astimezone(TAIPEI) for r in cur.fetchall()}
+
+
+_SEEN_COLS = [f"{c}_seen" for c in PROFILE_COLS]
+# 單一語句：UPDATE 既有列（每個欄位只有「該欄位的歸檔時間」比現有 last_seen_at 新才採用歸檔值，缺值保留舊值），
+# 沒有既有列的才 INSERT。對應 mig 598 觸發器的 COALESCE 規則，但不讓舊歸檔值蓋過較新的線上值（Codex review PR #323）。
+PROFILES_UPSERT_SQL = (
+    f"WITH v (mmsi, {', '.join(PROFILE_COLS)}, {', '.join(_SEEN_COLS)}, seen) AS (VALUES %s),"
+    " upd AS (UPDATE live.pelyr_vessel_profiles AS t SET "
+    + ", ".join(f"{c} = CASE WHEN v.{c}_seen > t.last_seen_at THEN COALESCE(v.{c}, t.{c}) ELSE t.{c} END"
+                for c in PROFILE_COLS)
+    + ", changed_at = GREATEST(t.changed_at, v.seen), last_seen_at = GREATEST(t.last_seen_at, v.seen)"
+    " FROM v WHERE t.mmsi = v.mmsi RETURNING t.mmsi)"
+    f" INSERT INTO live.pelyr_vessel_profiles (mmsi, {', '.join(PROFILE_COLS)}, changed_at, last_seen_at)"
+    f" SELECT v.mmsi, {', '.join('v.' + c for c in PROFILE_COLS)}, v.seen, v.seen FROM v"
+    " WHERE NOT EXISTS (SELECT 1 FROM upd WHERE upd.mmsi = v.mmsi) ON CONFLICT (mmsi) DO NOTHING")
+PROFILES_UPSERT_TEMPLATE = (
+    "(%s::integer,%s::text,%s::smallint,%s::text,%s::text,%s::text,%s::real,%s::text,"
+    + ",".join(["%s::timestamptz"] * len(PROFILE_COLS)) + ",%s::timestamptz)")
 
 
 def write_day(conn, rounds: list[tuple[datetime, dict]], profiles: dict[int, dict]) -> int:
@@ -82,12 +106,13 @@ def write_day(conn, rounds: list[tuple[datetime, dict]], profiles: dict[int, dic
             [(t, 0, len(r["mmsi"]), r["mmsi"], r["lat_e5"], r["lng_e5"], r["age_s"], r["sog_dkn"], r["cog_deg"]) for t, r in rounds],
             template="(%s,%s,%s,%s::integer[],%s::integer[],%s::integer[],%s::smallint[],%s::smallint[],%s::smallint[])",
             page_size=20, fetch=True)
-        # 已有的船舶資料比歸檔新，不覆蓋
-        execute_values(
-            cur,
-            f"INSERT INTO live.pelyr_vessel_profiles (mmsi, {', '.join(PROFILE_COLS)}, changed_at, last_seen_at)"
-            " VALUES %s ON CONFLICT (mmsi) DO NOTHING",
-            [(m, *(p[c] for c in PROFILE_COLS), p["seen"], p["seen"]) for m, p in profiles.items()])
+        # 規則同 mig 598 觸發器：缺值保留舊值（COALESCE）；逐欄比較「該欄位歸檔時間」與現有 last_seen_at，
+        # 由舊到新逐日補時後面的日子會往前推，已有更新的線上資料則不被蓋掉（Codex review PR #322、#323）
+        if profiles:
+            execute_values(cur, PROFILES_UPSERT_SQL,
+                           [(m, *(p[c] for c in PROFILE_COLS), *(p["_seen"].get(c) for c in PROFILE_COLS), p["seen"])
+                            for m, p in profiles.items()],
+                           template=PROFILES_UPSERT_TEMPLATE)
         return len(written)
 
 

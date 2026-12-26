@@ -347,6 +347,8 @@ def raise_alert(key: str, level: str, text: str, *, now: Optional[datetime] = No
             if level == RED and (entry.get("level") != RED or not entry.get("notified_red")):
                 # 🟡→🔴 升級，或上次 🔴 沒送出去（Telegram 失敗）→ 這輪重送
                 entry["notified_red"] = True
+                entry["alerted_at"] = now.isoformat()  # ⏳ 從 🔴 實際送出起算，不是從 🟡 建檔
+                entry["still_down_sent"] = False
                 to_send.append((f"🔴 {text}{_instance_tag()}", "notified_red"))
                 transition = "escalated"
             elif level == RED:
@@ -528,6 +530,9 @@ def update_staleness(findings: list[dict], now: Optional[datetime] = None, *,
             if f.get("stale"):
                 if entry is not None and not entry.get("notified_red") and not quiet:
                     entry["notified_red"] = True  # 上次 🔴 沒送出去 → 這輪重送
+                    # 「仍未恢復」從實際送出 🔴 的時刻算，不是從 quiet 建檔時（Codex review PR #319）
+                    entry["alerted_at"] = now.isoformat()
+                    entry["still_down_sent"] = False
                     started.append((name, line))
                 elif entry is None:
                     first = f.get("last_at") or now
