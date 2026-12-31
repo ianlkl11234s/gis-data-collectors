@@ -997,7 +997,7 @@ npa_traffic_accident_a1:
   s3_prefixes:
     - {prefix: npa_traffic_accident_a1/archives/, expected_daily: false}  # TODO(sync): 人工確認 expected_daily 與 prefix
   critical: false  # TODO(sync): 人工確認 criticality
-  notes: 破案：6/27 那筆是開發期一次性測試寫入、從未排程；2026-07-03 用戶設 Zeabur env 正式啟用（feed 年度累積 dedup by hash，無新事故日 MAX 不動屬預期）
+  notes: 破案：6/27 那筆是開發期一次性測試寫入、從未排程；2026-07-03 用戶設 Zeabur env 正式啟用（feed 年度累積 dedup by hash，無新事故日 MAX 不動屬預期）。expected_interval_min 720 是檢查頻率；來源約晚 9 天才發布（2026-12-27 查：最新事故 12-15，12-24 才拿到），落後數天不是收集器漏抓
 
 nuclear_radiation:
   label: 核設施輻射
