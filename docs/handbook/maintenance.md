@@ -47,7 +47,7 @@
 # 狀態字眼
 rg -n '未部署|not deployed|planned|待上線|待部署' docs/
 # 寫死的數字（應改成「以 yaml 為準」）
-rg -n '[0-9]+ 張表|[0-9]+ 個 collector' docs/ README.md .claude/
+rg -n '[0-9]+ 張表|[0-9]+ 個 collector' docs/ README.md README.zh-TW.md .claude/
 # PUBLIC 守則（見 §3）
 git grep -nE '[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}' -- '*.md'
 git grep -nE '(root|ubuntu)@[0-9]'
