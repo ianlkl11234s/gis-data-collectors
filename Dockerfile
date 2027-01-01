@@ -1,6 +1,6 @@
 # GFW browser assets require Linux-native Tippecanoe and PMTiles. Build pinned
 # binaries so production never depends on a developer workstation toolchain.
-FROM ubuntu:24.04 AS tippecanoe-builder
+FROM ubuntu:26.04 AS tippecanoe-builder
 ARG TIPPECANOE_VERSION=2.79.0
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
@@ -11,7 +11,7 @@ RUN git clone --depth 1 --branch "${TIPPECANOE_VERSION}" \
     && make -C /src/tippecanoe -j"$(nproc)" \
     && install -Dm755 /src/tippecanoe/tippecanoe /out/usr/local/bin/tippecanoe
 
-FROM golang:1.23-bookworm AS pmtiles-builder
+FROM golang:1.27-bookworm AS pmtiles-builder
 ARG PMTILES_VERSION=v1.24.1
 RUN GOBIN=/out/usr/local/bin go install \
     "github.com/protomaps/go-pmtiles@${PMTILES_VERSION}"
