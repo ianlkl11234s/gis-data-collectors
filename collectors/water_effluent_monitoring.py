@@ -11,6 +11,8 @@
   - 超標以 status='超限值' 為準；std1/std2 語意混雜只存原值
   - 同 (cno, dp_no, desp, 時間) 偶有重複列 → 批內去重
   - 部分縣市 dataset 停更（臺中 wqx_p_54 停在 2024-12）→ 照寫，由 observed_at/RPC 判 stale
+  - 觀測時間可能在未來（2027-01-02：雲林 P5500191 六個測項寫民國 116-12-31 23:00／23:55，
+    公開頁也是這個日期）→ 不寫入、不改成別的時間，筆數與設施記在 future_readings
   - 金門/連江等列數本來就少；成功判定看全國總列數，不看單一縣市
 
 寫入：
@@ -38,6 +40,8 @@ EFFLUENT_DATASETS: dict[str, str] = {
     "wqx_p_67": "連江縣", "wqx_p_126": "嘉義市",
 }
 STALE_THRESHOLD = timedelta(hours=3)
+# 觀測時間比抓取時間晚超過這麼多就不寫：紀錄值每 5 分鐘一筆，留兩筆的時鐘誤差（同 colife_pm25）
+FUTURE_TOLERANCE = timedelta(minutes=10)
 MAX_PAGES_PER_DATASET = 5   # 實測最大 2,400 列（彰化）
 
 
@@ -113,6 +117,29 @@ def parse_effluent_records(records: list[dict], code: str, county: str,
     return out
 
 
+def split_future(rows: list[dict], fetched_at: datetime) -> tuple[list[dict], list[dict]]:
+    """分成（可寫入, 觀測時間在未來）。未來時間會讓「最新時間」與停更判斷失真，不寫入也不改值。"""
+    limit = fetched_at + FUTURE_TOLERANCE
+    kept: list[dict] = []
+    future: list[dict] = []
+    for r in rows:
+        (future if datetime.fromisoformat(r["observed_at"]) > limit else kept).append(r)
+    return kept, future
+
+
+def summarize_future(rows: list[dict]) -> list[dict]:
+    """被擋的讀數依設施彙整；observed_at 照來源原值。"""
+    by_cno: dict[str, dict] = {}
+    for r in rows:
+        s = by_cno.setdefault(r["cno"], {
+            "cno": r["cno"], "facility_name": r["facility_name"], "county": r["county"],
+            "count": 0, "max_observed_at": r["observed_at"],
+        })
+        s["count"] += 1
+        s["max_observed_at"] = max(s["max_observed_at"], r["observed_at"])
+    return sorted(by_cno.values(), key=lambda s: s["cno"])
+
+
 def dedup_sort(rows: list[dict]) -> list[dict]:
     """批內 (reading_key, observed_at) 去重，依 observed_at 升冪（current upsert 保留最新）。"""
     seen: dict[tuple, dict] = {}
@@ -140,6 +167,7 @@ class WaterEffluentMonitoringCollector(BaseCollector):
         rows: list[dict] = []
         per_county: dict[str, int] = {}
         failures: dict[str, str] = {}
+        future: list[dict] = []
         for code, county in EFFLUENT_DATASETS.items():
             try:
                 recs = fetch_pages(self._session, code, config.MOENV_API_KEY,
@@ -148,14 +176,24 @@ class WaterEffluentMonitoringCollector(BaseCollector):
             except MoenvFetchError as e:
                 failures[code] = redact_secrets(e)
                 continue
-            parsed = parse_effluent_records(recs, code, county, now)
+            # 用這個縣市抓完的時間比，22 個縣市依序抓，不能拿整輪開始的時間當現在
+            parsed, late = split_future(parse_effluent_records(recs, code, county, now),
+                                        datetime.now(tz=TAIPEI_TZ))
+            future.extend(late)
             per_county[county] = len(parsed)
             rows.extend(parsed)
 
         rows = dedup_sort(rows)
+        future_facilities = summarize_future(dedup_sort(future))
+        future_count = sum(f["count"] for f in future_facilities)
+        if future_count:
+            print(f"[{self.name}]   ⚠ 觀測時間在未來，不寫入 {future_count} 筆：" + "、".join(
+                f"{f['county']} {f['cno']} {f['facility_name']}（{f['count']} 筆，{f['max_observed_at']}）"
+                for f in future_facilities[:10]))
         if not rows:
             raise RuntimeError(
-                f"water effluent: 0 rows from {len(EFFLUENT_DATASETS)} datasets; failures={failures}")
+                f"water effluent: 0 rows from {len(EFFLUENT_DATASETS)} datasets; "
+                f"future={future_count}; failures={failures}")
 
         latest_by_county: dict[str, str] = {}
         for r in rows:
@@ -175,6 +213,7 @@ class WaterEffluentMonitoringCollector(BaseCollector):
             "per_county":       per_county,
             "stale_counties":   stale_counties,
             "dataset_failures": failures,
+            "future_readings":  {"count": future_count, "facilities": future_facilities},
             "collected_at":     now.isoformat(),
         }
         # 部分 dataset 失敗不擋寫入，但超過一半失敗視為異常
