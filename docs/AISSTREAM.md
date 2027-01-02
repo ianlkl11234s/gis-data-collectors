@@ -1,8 +1,62 @@
 # AISStream 長駐收集器
 
-> ⚠️ 上游 2026-12-31（UTC）永久停止服務，現有金鑰失效（[官網](https://aisstream.io/)、
-> [維護者確認](https://github.com/aisstream/issues/issues/387)）。關閉前供應斷斷續續，收集器照跑，
-> 停更不送即時告警（`cross_layer_map.yaml` 的 `known_issue`）。
+> ⚠️ **已停用**。上游 2026-12-31（UTC）永久停止服務，現有金鑰失效（[官網](https://aisstream.io/)、
+> [維護者確認](https://github.com/aisstream/issues/issues/387)）。站主 2026-12-24 決定停收集器、下架圖層
+> （pulse-board #218）。以下內容是歷史紀錄；`live.aisstream_*` 與 S3 `aisstream/raw/v1/` 保留，是否刪除另議。
+
+## 停用與回復
+
+開關是 pulse-host `/opt/pulse-host/env/collector.env` 的 `AISSTREAM_ENABLED`。只改 `cross_layer_map.yaml`
+會停掉告警與日報檢查，**不會**讓 worker 停下來。
+
+停 worker 和換新映像可以在**同一次重建**完成：先改開關、不要重建，再跑 `collector-deploy.sh`；
+它的 `docker compose up -d` 會同時吃到新開關與新映像。所有收集器中斷一次：停止最多 60 秒，加上啟動時間。
+避開 03:00 的每日歸檔。
+
+**事前**（在 pulse-host，只讀）
+
+```bash
+cd /opt/pulse-host
+docker exec pulse-host-collector-1 printenv GIT_COMMIT_SHA      # 記下舊 SHA，回復要用
+sudo grep -n '^AISSTREAM_ENABLED=' env/collector.env            # 要剛好一行，記下原值
+sudo stat -c '%a %U:%G' env/collector.env; sudo wc -l env/collector.env
+sudo ls -la /srv/pulse/collector/aisstream_spool
+```
+
+- 不複製整份 `collector.env`：裡面有金鑰，而這次只改一個不是祕密的開關，記下原值就能回復。
+- spool 裡有一個正在寫的 `.jsonl` 是正常的。有 `.jsonl.gz` 代表之前上傳失敗，**先停在這裡**：
+  停用後 `retry_pending()` 不再執行，這些檔不會自動補傳。
+
+**執行**
+
+```bash
+sudo sed -i 's/^AISSTREAM_ENABLED=.*/AISSTREAM_ENABLED=false/' env/collector.env
+sudo grep -c '^AISSTREAM_ENABLED=false$' env/collector.env      # 要是 1，不是就不要往下
+sudo -u deploy bash ops/collector-deploy.sh <新 SHA>             # 唯一一次重建
+```
+
+映像還沒建好時，部署腳本會在重建前就退出，容器不受影響；等 publish-image 跑完再執行最後一行。
+
+**讀回**
+
+```bash
+docker exec pulse-host-collector-1 printenv GIT_COMMIT_SHA AISSTREAM_ENABLED   # 新 SHA、false
+docker logs --since 10m pulse-host-collector-1 2>&1 | grep 'AISStream'         # 長駐收集器已停用
+docker inspect -f '{{.State.Health.Status}} {{.RestartCount}}' pulse-host-collector-1   # healthy 0
+sudo stat -c '%a %U:%G' env/collector.env; sudo wc -l env/collector.env        # 與事前相同
+sudo ls -la /srv/pulse/collector/aisstream_spool
+```
+
+- 其他收集器恢復寫入：10 分鐘後日誌有新的成功紀錄；隔天巡檢沒有新的停更。
+- spool 若留下檔案：worker 是 daemon thread，主程式可能在它壓縮上傳前就結束。**不要刪**，
+  用 `sudo grep -cE 'PositionReport|ShipStaticData|StaticDataReport' <檔>`（`.gz` 用 `zgrep`）數船舶訊息；0 代表只有連線確認。
+  有船舶訊息就留著另外補傳。
+
+**回復**（兩件事互相獨立）
+
+- 新映像不正常：`sudo -u deploy bash ops/collector-deploy.sh <舊 SHA>`，開關維持 `false`。
+- 要重新啟用 worker：開關改回 `true`，再跑一次 `collector-deploy.sh <要用的 SHA>`，並還原 `cross_layer_map.yaml`。
+  上游已關閉，回復後也不會有資料。
 
 ## 目的
 

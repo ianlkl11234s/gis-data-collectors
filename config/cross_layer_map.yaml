@@ -164,10 +164,9 @@ isohe_port_marine:
   notes: 8 ports x wave/current/tide/wind; Taiwan egress only; MZ legacy XML excluded and tide datums stay separate
 
 aisstream:
-  label: AISStream 船舶串流
-  known_issue: 上游 2026-12-31 停止服務，關閉前供應斷斷續續
-  enabled: true  # 2026-11-09 起 worker 每分鐘隨 ingest_health 寫同名 collector_status（有新船位寫入才算成功，DIO-4）
-  deployment: pulse_host
+  label: AISStream 船舶串流（已停）
+  enabled: false  # 上游 2026-12-31（UTC）停止服務，站主 2026-12-24 決定停收集器與下架圖層（pulse-board #218）
+  deployment: disabled
   expected_interval_min: 1
   supabase_tables:
     - live.aisstream_ingest_runs
@@ -176,10 +175,10 @@ aisstream:
     - live.aisstream_vessel_current
     - live.aisstream_ingest_health
   s3_prefixes:
-    - {prefix: aisstream/raw/v1/, expected_daily: true, archive_lag_days: 0}
+    - {prefix: aisstream/raw/v1/, expected_daily: false}  # 歷史原始檔永久保留
   critical: false
   notes: >-
-    獨立 provider 的常駐 WebSocket；預設關閉。raw gzip NDJSON + manifest 永久冷儲存，
+    已停用，程式保留。獨立 provider 的常駐 WebSocket；預設關閉。raw gzip NDJSON + manifest 永久冷儲存，
     collector 只在 upload 與 HEAD 驗證後清理本地 spool，不設定 S3 expiry/lifecycle delete。
 
 pelyr_vessels:
