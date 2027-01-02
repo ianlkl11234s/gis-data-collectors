@@ -20,8 +20,9 @@
 - 寫入：`live.weather_observations`（history）、`live.weather_current`。
 
 ### temperature
-溫度網格（O-A0038-003）。每小時，Zeabur；寫 `live.temperature_grids`（只有 history）。需 `CWA_API_KEY`。
+溫度網格（O-A0038-003）。每小時兩次，**固定在 :12／:28**（`TEMPERATURE_MINUTES`，不套 jitter），Zeabur；寫 `live.temperature_grids`（只有 history）。需 `CWA_API_KEY`。
 氣象署還沒更新時會抓到同一個觀測時間，這時不重寫 DB（`TABLE_MAP` 的 `history_once_per_observed_at`，查表判斷，重啟後也有效）；S3 原始存檔照存。
+氣象署的新檔約在 :10～:13 換上（2026-12-13～2027-01-02 共 496 次抓取：:10～:13 有 30 次拿到舊檔、228 次新檔；:20 以後 157 次只有 2 次舊檔）。:12 趕 DB cron :15 的畫面彙總，:28 補漏。只抓一次會漏時刻，漏掉的不補、不推估。
 
 ### rain_gauge_realtime
 自動雨量站（O-A0002-001）。每 10 分鐘，Zeabur；寫 `live.rain_gauge_readings`。需 `CWA_API_KEY`。

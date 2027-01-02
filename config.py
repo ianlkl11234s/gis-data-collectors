@@ -293,6 +293,12 @@ CWA_MARINE_OBSERVATION_MINUTES = tuple(
 CWA_MARINE_ALERTS_MINUTES = tuple(
     int(m) for m in os.getenv('CWA_MARINE_ALERTS_MINUTES', '56').split(',') if m.strip()
 )
+# 溫度網格固定觸發分鐘：氣象署每小時的新檔約 :10～:13 換上，在這附近抓會拿到舊檔、漏掉那一小時
+# （pulse-board #422）。:12 趕 DB cron :15 的畫面彙總，:28 補漏。一小時抓兩次要靠
+# TABLE_MAP['temperature'] 的 history_once_per_observed_at 擋重複，兩者不可拆開。
+TEMPERATURE_MINUTES = tuple(
+    int(m) for m in os.getenv('TEMPERATURE_MINUTES', '12,28').split(',') if m.strip()
+)
 # 連線池：取代舊「一條 conn + RLock」設計，避免單條連線 wedge 連鎖卡住所有 collector
 SUPABASE_POOL_MIN = int(os.getenv('SUPABASE_POOL_MIN', '2'))                       # pool 最小連線數
 # 預設 15；主站（Zeabur data-collectors-gomn）env 覆寫為 30。2026-07-05：db.py borrow()
