@@ -44,7 +44,7 @@ netCDF4>=1.6.0           # xarray 開 .nc 的 backend（CMEMS / CAMS）
 cfgrib>=0.9.10           # xarray 開 GRIB2 的 engine（NOAA GFS）；需系統庫 eccodes（見 Dockerfile）
 cdsapi>=0.7.2            # CAMS ADS API client
 copernicusmarine>=2.0.0  # CMEMS subset CLI（cmems.py 以 subprocess 呼叫）
-Pillow>=10.0.0          # climate_bake 烤 RGBA PNG texture
+Pillow>=10.0.0,<13.1    # climate_bake 烤 RGBA PNG texture；13.1 讀色盤圖不再提供透明色，日本雷達「沒有雨」會被判成「缺資料」
 
 # 共機航跡示意圖向量化（collectors/pla_tracks/）
 # numpy / shapely / Pillow 已於上方宣告；此處補影像處理專用的兩個
