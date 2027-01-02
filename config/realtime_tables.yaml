@@ -208,7 +208,7 @@ tables:
   - {schema: live, table: animal_shelter_outcomes, label: 收容成果月報, time_column: snapshot_date, owner_collector: animal_shelter_outcomes, expected_interval_min: 43200, critical: false, notes: immutable 月報 source rows；73396 同 grain revision 保留}
   - {schema: live, table: animal_welfare_point_runs, label: 動物福利點位收集紀錄, time_column: snapshot_date, owner_collector: animal_veterinary_clinics, expected_interval_min: 259200, critical: false, notes: 8705/97070/134283 共用完整快照 ledger；per-source freshness 見 cross_layer_map}
   - {schema: live, table: animal_welfare_point_snapshots, label: 動物福利點位快照, time_column: snapshot_date, owner_collector: animal_protection_offices, expected_interval_min: 129600, critical: false, notes: 8705/97070/134283 共用據點快照；以 90 日來源作最短 freshness gate}
-  - {schema: live, table: traffic_accidents_a1,       label: A1 死亡車禍, event_driven: true, time_column: collected_at, owner_collector: npa_traffic_accident_a1, expected_interval_min: 720, critical: false, notes: dedup by hash，僅新事故推進 MAX；久無新事故告警屬預期（2026-07-03 啟用）}
+  - {schema: live, table: traffic_accidents_a1,       label: A1 死亡車禍, event_driven: true, time_column: collected_at, owner_collector: npa_traffic_accident_a1, expected_interval_min: 720, critical: false, notes: 720 是檢查頻率，不是資料新鮮度；來源約晚 9 天才發布新事故（2026-12-27 查：最新事故 12-15，12-24 才拿到）。dedup by hash，僅新事故推進 MAX，落後數天屬預期（2026-07-03 啟用）}
 
   # ── 文化場館 ────────────────────────────
   - {schema: live, table: tpml_seat_status,            label: 北市圖座位歷史, time_column: observed_at,  owner_collector: tpml_seat, expected_interval_min: 10, critical: false, notes: 北市圖座位；閉館時段仍寫入（is_closed=true）}

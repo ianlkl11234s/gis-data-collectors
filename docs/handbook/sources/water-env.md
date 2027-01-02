@@ -105,7 +105,7 @@
 
 - 頻率／位置：每小時，Zeabur。需 `MOENV_API_KEY`，設 `require_db_write`。
 - 寫入：`live.water_effluent_readings`、`live.water_effluent_current`；歷史表由 current（每輪 touch `updated_at` 當心跳）代監控。
-- 已知坑：臺中 `wqx_p_54` 上游 2024-12 起停更，該縣市 stale 屬預期，不是 collector 壞掉。憑證缺 SKI。上游是 1–2 小時滾動視窗。
+- 已知坑：臺中 `wqx_p_54` 上游 2024-12 起停更，該縣市 stale 屬預期，不是 collector 壞掉。憑證缺 SKI。上游是 1–2 小時滾動視窗，來源停更期間的資料事後無法從這個 API 補（2026-12-24 起停過一次）。
 
 ### cems_stack_monitoring
 固定污染源煙道（`aqx_p_187`）與燃燒塔（`aqx_p_493`）1 小時值。
@@ -113,6 +113,7 @@
 - 頻率／位置：每小時，Zeabur。需 `MOENV_API_KEY`，設 `require_db_write`。
 - 寫入：`live.cems_stack_readings`、`live.cems_stack_current`；歷史表由 current 代監控（`collected_at` 無索引，不適合直接監控）。
 - 已知坑：上游延遲 4–5 小時，collector 回看 6 小時；`observed_at` 落後屬正常。
+- 事故（2026-12-24～12-30）：來源停止更新，12-30 18:00～18:10 才一次補匯入（公開頁每筆的 `ImportDate` 可查）。collector 每輪只收「最新時間往前 6 小時」，更早的補匯入資料不會收進來；期間 0 失敗、狀態 `no_new_data`。判斷來源是否停更，先看公開頁資料預覽的監測時間。
 
 ### nuclear_radiation
 台電核設施環境輻射（data.gov.tw nid 42326，51 站）。
