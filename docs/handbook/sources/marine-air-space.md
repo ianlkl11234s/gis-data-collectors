@@ -25,9 +25,9 @@
 TDX 國內航線船位。已被 `ship_ais`（覆蓋更廣）取代，清冊標停用，不寫 DB。
 
 ### aisstream
-AISStream WebSocket（獨立 provider，五個區域 bbox）。
+AISStream WebSocket（獨立 provider，五個區域 bbox）。**已停用**：上游 2026-12-31（UTC）停止服務，停機與回復步驟見 [`docs/AISSTREAM.md`](../../AISSTREAM.md)。
 
-- 頻率／位置：**長駐 worker**（`workers/aisstream.py`；registry 裡的 class 只是 shim，不走 interval scheduler）。repo 預設關，正式環境已啟用；清冊 2026-10-16 校正為 `enabled: true`。需 `AISSTREAM_API_KEY`。
+- 頻率／位置：**長駐 worker**（`workers/aisstream.py`；registry 裡的 class 只是 shim，不走 interval scheduler）。需 `AISSTREAM_API_KEY`。
 - 寫入：`live.aisstream_*` 五張表（ingest runs、archive manifests、position observations、vessel current、ingest health），不寫既有 `live.ship_*`。raw 以 gzip NDJSON＋manifest 永久存 S3 `aisstream/raw/v1/`，上傳並 HEAD 驗證後才清本地 spool，不設 S3 到期刪除。
 - 守門：DB run／health ledger 與 S3 冷儲存是**啟動硬條件**，preflight 失敗就讓容器啟動失敗，不會出現「容器活著、worker 靜默死掉」；socket 開著不算健康，要收到訂閱確認或第一筆合法事件；`observed_at` 與 `received_at` 分開；out-of-order 不可覆蓋較新的 current。
 - 已知坑：

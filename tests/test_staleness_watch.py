@@ -278,6 +278,17 @@ def test_run_extra_persistent_worker_interval_from_cmap(sent, watch_env, monkeyp
     assert len(msgs) == 1 and "aisstream" in msgs[0]
 
 
+@pytest.mark.parametrize("worker_running", [True, False])
+def test_retired_worker_open_alert_closes_silently(sent, watch_env, monkeypatch, worker_running):
+    """清冊標停用（aisstream 2027-01）：不論主機開關關了沒，都不送 🔴／✅，舊的停更紀錄安靜收掉。"""
+    extra = ["aisstream"] if worker_running else []
+    alerting.update_staleness([{**F("aisstream", True), "quiet": True}], now=DAY_AGO)
+    monkeypatch.setattr(monitoring, "load_cross_layer_map",
+                        lambda: {**CMAP, "aisstream": {"enabled": False, "deployment": "disabled"}})
+    assert StalenessWatch([], extra, now=DAY_AGO).run(now=NOW) == [] and sent == []
+    assert "stale:aisstream" not in alerting.load_state()["entries"]
+
+
 def test_db_down_alert_once_suppresses_collectors_and_recovers(sent, watch_env):
     w = StalenessWatch([C("youbike", 15)], now=DAY_AGO)
     alerting.mark_write("youbike", 3, now=NOW)

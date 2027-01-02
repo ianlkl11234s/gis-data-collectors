@@ -1,8 +1,20 @@
 # AISStream 長駐收集器
 
-> ⚠️ 上游 2026-12-31（UTC）永久停止服務，現有金鑰失效（[官網](https://aisstream.io/)、
-> [維護者確認](https://github.com/aisstream/issues/issues/387)）。關閉前供應斷斷續續，收集器照跑，
-> 停更不送即時告警（`cross_layer_map.yaml` 的 `known_issue`）。
+> ⚠️ **已停用**。上游 2026-12-31（UTC）永久停止服務，現有金鑰失效（[官網](https://aisstream.io/)、
+> [維護者確認](https://github.com/aisstream/issues/issues/387)）。站主 2026-12-24 決定停收集器、下架圖層
+> （pulse-board #218）。以下內容是歷史紀錄；`live.aisstream_*` 與 S3 `aisstream/raw/v1/` 保留，是否刪除另議。
+
+## 停用與回復
+
+開關是 pulse-host `/opt/pulse-host/env/collector.env` 的 `AISSTREAM_ENABLED`。只改 `cross_layer_map.yaml`
+會停掉告警與日報檢查，**不會**讓 worker 停下來。
+
+1. 先確認本機沒有未上傳的原始檔：worker 停用後不會再補傳 spool（`retry_pending()` 只在 worker 啟動時跑）。
+2. `AISSTREAM_ENABLED` 改成 `false`，在 `/opt/pulse-host` 執行
+   `docker compose --profile collector up -d collector` 重建容器。會中斷所有收集器約一分鐘。
+3. 啟動 log 要出現「AISStream 長駐收集器已停用 (AISSTREAM_ENABLED=false)」，再看一次步驟 1 的 spool。
+
+回復：改回 `true` 再重建容器，並還原 `cross_layer_map.yaml`。上游已關閉，回復後也不會有資料。
 
 ## 目的
 
