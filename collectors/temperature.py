@@ -29,6 +29,7 @@ class TemperatureGridCollector(BaseCollector):
 
     name = "temperature"
     interval_minutes = config.TEMPERATURE_INTERVAL
+    fixed_minutes = config.TEMPERATURE_MINUTES
 
     def __init__(self):
         """初始化溫度網格收集器"""

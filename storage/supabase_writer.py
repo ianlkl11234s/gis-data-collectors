@@ -3065,6 +3065,27 @@ class SupabaseWriter:
                         else:
                             dedup_skipped += 1
 
+            # 0b. 同一觀測時間只寫一次（可選，見 table_config['history_once_per_observed_at']）：
+            #     整張網格同屬一個觀測時間，表裡已有該時刻就整批略過。查 DB 而不靠記憶體，
+            #     重啟、buffer 補寫都有效；交易鎖擋住部署交接時新舊兩個行程同時寫。
+            once_per_observed = bool(table_config.get('history_once_per_observed_at'))
+            if once_per_observed and history_records:
+                history_table = table_config['history']
+                cur.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"history_once:{history_table}",))
+                cur.execute(
+                    f"SELECT raw FROM unnest(%s::text[]) AS raw WHERE EXISTS "
+                    f"(SELECT 1 FROM {history_table} h WHERE h.observed_at = raw::timestamptz)",
+                    (sorted({str(r['observed_at']) for r in history_records}),),
+                )
+                written = {row[0] for row in cur.fetchall()}
+                if written:
+                    before = len(history_records)
+                    history_records = [r for r in history_records if str(r['observed_at']) not in written]
+                    logger.info(
+                        f"[{collector_name}] 觀測時間 {', '.join(sorted(written))} 已寫過，"
+                        f"略過 {before - len(history_records)} 筆"
+                    )
+
             # 1. INSERT INTO 分區表（歷史）
             values = []
             for r in history_records:
@@ -3074,7 +3095,7 @@ class SupabaseWriter:
             # 收據：實際新增列數（DO NOTHING 用 RETURNING 計數；DO UPDATE 記未知；單純 INSERT＝送出列數）
             dedup_active = bool(dedup_cols and table_config.get('current') and table_config.get('current_key'))
             has_conflict = bool(table_config.get('upsert_key'))
-            rows_basis = 'dedup' if (dedup_active or has_conflict) else 'append'
+            rows_basis = 'dedup' if (dedup_active or has_conflict or once_per_observed) else 'append'
             # 只寫 current 的 upsert 分不出新增與更新 → 記未知
             new_rows: Optional[int] = 0 if table_config.get('history') else None
             returning = None
@@ -3178,7 +3199,7 @@ class SupabaseWriter:
                     if cur.rowcount:
                         logger.info(f"[{collector_name}] ✓ current 表清除 {cur.rowcount} 筆 stale rows")
 
-        record_count = len(records)
+        record_count = new_rows if once_per_observed else len(records)
         logger.info(f"[{collector_name}] ✓ DB 寫入 {record_count} 筆")
         return new_rows, rows_basis
 
