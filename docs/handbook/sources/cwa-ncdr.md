@@ -21,6 +21,7 @@
 
 ### temperature
 溫度網格（O-A0038-003）。每小時，Zeabur；寫 `live.temperature_grids`（只有 history）。需 `CWA_API_KEY`。
+氣象署還沒更新時會抓到同一個觀測時間，這時不重寫 DB（`TABLE_MAP` 的 `history_once_per_observed_at`，查表判斷，重啟後也有效）；S3 原始存檔照存。
 
 ### rain_gauge_realtime
 自動雨量站（O-A0002-001）。每 10 分鐘，Zeabur；寫 `live.rain_gauge_readings`。需 `CWA_API_KEY`。

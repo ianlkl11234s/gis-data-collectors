@@ -56,6 +56,9 @@ TABLE_MAP = {
     'temperature': {
         'history': 'live.temperature_grids',
         'columns': ['grid_lat', 'grid_lng', 'temperature', 'observed_at', 'collected_at'],
+        # 氣象署還沒更新時會抓到同一個觀測時間；表沒有唯一限制，重寫會讓每格變兩筆、
+        # 前端整張圖錯位（pulse-board #416）。已寫過的觀測時間就略過，查 DB 判斷，重啟後也有效。
+        'history_once_per_observed_at': True,
     },
     'tra_train': {
         'history': 'live.train_positions',
