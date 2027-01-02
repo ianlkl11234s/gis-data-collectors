@@ -21,6 +21,7 @@
 解除：
   - 新公告沒再列出的地區（含「全部解除、清單是空的」）補寫一筆藍燈「正常」；
     不補的話 0 筆不寫入，current 會一直留著舊燈號（2026-05-26 全部解除後發生過）
+  - 清單裡只要有一項解析不到，整輪算失敗、什麼都不寫（含 hash），不可當成解除
 
 不能標 LIVE：DataAge UI 顯示「採樣 X 天前」橘色。
 """
@@ -78,6 +79,7 @@ def _parse_drought_html(html: str) -> dict:
                 ...
             ],
             'has_list': bool  (頁面有燈號清單區塊；清單空＝全部解除，區塊不見＝改版)
+            'unparsed': int  (清單裡有內容但解析不到的項目數；> 0 時不可判斷解除)
             'source_hash': str  (canonical-JSON SHA256，只 hash 結構化內容；
                                  頁面 ViewState 等動態欄位不影響 hash)
         }
@@ -94,15 +96,21 @@ def _parse_drought_html(html: str) -> dict:
 
     # 各區燈號
     alerts = []
+    unparsed = 0
     info_list = soup.find('div', class_='info-list')
     if info_list:
-        for li in info_list.find_all('li'):
+        items = info_list.find_all('li')
+        if not items and info_list.get_text(strip=True):
+            unparsed = 1  # 沒有 li 卻有文字：不是空清單，是版面改了
+        for li in items:
             locate = li.find('div', class_='locate')
             current = li.find('div', class_='current')
-            if not locate or not current:
+            # 臺／台 統一成「台」：region_name 是 current 的主鍵，寫法一變會留下新舊兩列
+            region_name = locate.get_text(strip=True).replace('臺', '台') if locate else ''
+            if not region_name or not current:
+                unparsed += 1
                 continue
 
-            region_name = locate.get_text(strip=True)
             alert_label = current.get_text(strip=True)
             type_class = next(
                 (c for c in current.get('class', []) if c.startswith('type-')),
@@ -137,6 +145,7 @@ def _parse_drought_html(html: str) -> dict:
         'published_date': published_date,
         'alerts': alerts,
         'has_list': bool(info_list and info_list.find('ul')),
+        'unparsed': unparsed,
         'source_hash': source_hash,
     }
 
@@ -205,6 +214,11 @@ class WraDroughtAlertCollector(BaseCollector):
     def collect(self) -> dict:
         html = self._fetch_html()
         parsed = _parse_drought_html(html)
+        if parsed['unparsed']:
+            # 在任何寫入之前就失敗：不寫燈號也不寫 hash，修好解析後下一輪會重新處理
+            raise ValueError(
+                f"水情燈號清單有 {parsed['unparsed']} 項解析不到（已解析 {len(parsed['alerts'])} 項），頁面可能改版"
+            )
 
         existing_hash = self._check_existing_hash()
         unchanged = existing_hash and existing_hash == parsed['source_hash']

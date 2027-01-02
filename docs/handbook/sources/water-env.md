@@ -29,7 +29,8 @@
 - 頻率／位置：每日，Zeabur。清冊監控門檻設 30 日（上游不定期更新，18 天沒變屬常態）。
 - 寫入：`public.drought_alert_current`（upsert）、`public.drought_alert_history`（`ON CONFLICT DO NOTHING`）；history 由 current 代監控。
 - 守門：整頁結構化內容（公告日＋燈號）算 canonical hash，與 DB 最新一筆 `source_hash` 相同就整批跳過。
-- 解除：新公告沒再列出的地區補寫藍燈「正常」（清單全空也算）。缺公告日或清單區塊不見時不判斷解除。
+- 解除：新公告沒再列出的地區補寫藍燈「正常」（清單全空也算）。缺公告日或清單區塊不見時不判斷解除；清單裡有任何一項解析不到，整輪算失敗、不寫燈號也不寫 hash。
+- 地區名稱：「臺」一律存成「台」。若水利署換成別的名稱（例：台中地區改台中市），舊名會寫成「正常」、新名另成一列，兩列並存，要人工確認。
 - 事故（2026-05-26～修正部署前）：水利署 5-26 公告全部解除、清單是空的，collector 解析到 0 筆就不寫，`current` 一直留著 4-27 公告的台中、新竹綠燈，網站也照樣顯示；日報每天報「S3 動但 SB 停寫」就是這件事，不是誤報。
 - 已知坑：`drought_alert_current` 自 2026-05-15 後沒有再寫入，到 2026-10-05 約 143 天都沒人發現。原因疊了三層：hash 相同時 collector 提前 return 不寫心跳、DB 告警只看全域最新 `last_success_at`、HTTP 200 的空頁也被算成功。見 [collector-health 調查](../../investigations/2026-10-05-collector-health.md) 與 [operations.md](../operations.md)。
 
