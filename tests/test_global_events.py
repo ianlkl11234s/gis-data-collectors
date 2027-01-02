@@ -26,6 +26,7 @@ from collectors.global_events import (
     gazetteer_lookup,
     group_entities,
     headline_gazetteer_places,
+    headline_place_evidence_ids,
     parse_gkg_artifact,
     parse_master_index,
     selected_artifact_manifest,
@@ -3031,3 +3032,143 @@ def test_openrouter_error_summary_redacts_credentials_in_reasons_and_provider_fi
     text = json.dumps(openrouter_error_summary(response), ensure_ascii=False)
     assert "fixture_credential" not in text
     assert "<REDACTED>" in text
+
+
+KARACHI_TITLE = (
+    "Pakistan: Two children killed, 23 people injured in New Year aerial firing"
+    " in Karachi"
+)
+# GDELT's own geocoding of that article (2027-01-01 11:00 UTC), abridged.
+KARACHI_LOCATIONS = (
+    "4#Karachi, Sindh, Pakistan#PK#PK05#24.8667#67.05#-2764584;"
+    "4#Mahmoodabad, North-West Frontier, Pakistan#PK#PK03#34.2493#71.7246#-2767939;"
+    "4#New Karachi, Sindh, Pakistan#PK#PK05#24.96#68.4175#10675073;"
+    "4#Azad Khan, North-West Frontier, Pakistan#PK#PK03#32.7709#70.7461#84174;"
+    "1#Pakistan#PK#PK#30#70#PK"
+)
+
+
+def _karachi_record(monkeypatch, tmp_path, title_zh, summary_zh, headline):
+    row = _row("one.example", headline)
+    row[9] = KARACHI_LOCATIONS
+    collector = _configure_enabled_collector(monkeypatch, tmp_path, _zip([row]))
+    monkeypatch.setattr(collector, "_upload_handoff", lambda *args: True)
+
+    def assess(candidates):
+        result = _fake_assessments(collector, candidates, decision="keep_watch")
+        result["assessments"][0].update(title_zh_tw=title_zh, summary_zh_tw=summary_zh)
+        return result
+
+    monkeypatch.setattr(collector, "_request_stage1", assess)
+    return collector.run()["_candidate_display_records"][0]
+
+
+@pytest.mark.parametrize(
+    "title_zh, summary_zh",
+    [
+        ("巴基斯坦卡拉奇新年空襲釀2死23傷", "新年空中射擊造成傷亡"),
+        ("卡拉奇新年對空鳴槍釀2死23傷", "卡拉奇新年夜遭轟炸"),
+    ],
+)
+def test_aerial_firing_is_never_published_as_an_air_raid(
+    monkeypatch, tmp_path, title_zh, summary_zh
+):
+    record = _karachi_record(
+        monkeypatch, tmp_path, title_zh, summary_zh, KARACHI_TITLE
+    )
+    assert record["assessment_status"] == "pending"
+    assert record["title_zh_tw"] is None
+    assert record["source_headline"] == KARACHI_TITLE
+    assert [place["name"] for place in record["places"]] == [
+        "Karachi, Sindh, Pakistan"
+    ]
+
+
+def test_correct_aerial_firing_translation_keeps_only_the_headline_city(
+    monkeypatch, tmp_path
+):
+    record = _karachi_record(
+        monkeypatch,
+        tmp_path,
+        "卡拉奇新年對空鳴槍釀2死23傷",
+        "民眾朝天開槍慶祝新年，造成傷亡",
+        KARACHI_TITLE,
+    )
+    assert record["assessment_status"] == "assessed"
+    assert [(p["name"], p["longitude"], p["latitude"]) for p in record["places"]] == [
+        ("Karachi, Sindh, Pakistan", 67.05, 24.8667)
+    ]
+
+
+def test_real_air_strike_and_headline_without_city_are_unchanged(
+    monkeypatch, tmp_path
+):
+    record = _karachi_record(
+        monkeypatch,
+        tmp_path,
+        "空襲造成重大傷亡",
+        "空襲後民眾朝天開槍",
+        "Airstrike kills dozens as mourners fire shots into the air",
+    )
+    assert record["assessment_status"] == "assessed"
+    assert len(record["places"]) == 5
+
+
+def test_another_country_named_beside_the_headline_city_is_kept():
+    def evidence(evidence_id, kind, name, country):
+        return {
+            "evidence_id": evidence_id,
+            "source_url": "https://one.example/story",
+            "location_type": kind,
+            "name": name,
+            "country_code": country,
+        }
+
+    document = {
+        "url": "https://one.example/story",
+        "title": "Pakistan protests as Kabul, Afghanistan reports strikes",
+    }
+    places = [
+        evidence("kabul", 4, "Kabul, Kabul, Afghanistan", "AF"),
+        evidence("afghanistan", 1, "Afghanistan", "AF"),
+        evidence("pakistan", 1, "Pakistan", "PK"),
+        evidence("iran", 1, "Iran", "IR"),
+    ]
+    assert headline_place_evidence_ids(places, [document]) == {"kabul", "pakistan"}
+    document["title"] = "Pakistan protests over strikes"
+    assert headline_place_evidence_ids(places, [document]) == set()
+
+
+def test_translation_note_reaches_only_celebratory_fire_candidates(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    collector = GlobalEventsCollector()
+    sequence = _OpenRouterSequence(
+        [_OpenRouterResponse(200, payload=_openrouter_success_payload())]
+    )
+    collector._session = sequence
+
+    def candidate(rank, title):
+        return {
+            "candidate_id": f"cand_{rank}",
+            "routing_rank": rank,
+            "representative_documents": [
+                {"title": title, "url": f"https://one.example/{rank}"}
+            ],
+            "coverage": {},
+            "routing_evidence": {"impact_signals": []},
+        }
+
+    collector._request_stage1(
+        [
+            candidate(1, KARACHI_TITLE),
+            candidate(2, "Airstrike kills dozens"),
+            candidate(3, "Gunmen fire into the air after drone strike"),
+        ]
+    )
+    messages = sequence.calls[0][1]["json"]["messages"]
+    sent = json.loads(messages[1]["content"])["candidates"]
+    assert "對空鳴槍" in sent[0]["translation_note"]
+    assert "translation_note" not in sent[1]
+    assert "translation_note" not in sent[2]
+    # The shared prompt stays as evaluated; see GLOBAL_EVENTS_PROMPT_V4_EVAL.md.
+    assert "鳴槍" not in messages[0]["content"]

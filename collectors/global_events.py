@@ -167,7 +167,36 @@ AI_UNASSESSED_REASONS_ZH_TW = {
     ),
 }
 PENDING_QUEUE_VERSION = 2
-STAGE1_PROMPT_VERSION = "global-events-stage1/v3"
+STAGE1_PROMPT_VERSION = "global-events-stage1/v3.1"
+# "Aerial firing" is people shooting into the air, usually to celebrate. The
+# model has rendered it as 空襲 (air raid), so a headline that says only this may
+# not come back as a bombardment.
+CELEBRATORY_FIRE_RE = re.compile(
+    r"\b(?:aerial|areal|celebratory)\s+(?:gun\s*)?(?:fire|firing|gunshots?|shots?|shooting)\b"
+    r"|\b(?:fir(?:e|ed|ing)|shots?|shoot(?:ing)?)\s+(?:\w+\s+)?in(?:to)?\s+the\s+air\b",
+    re.I,
+)
+BOMBARDMENT_RE = re.compile(
+    r"\bair[\s-]*(?:strike|raid)|\bstrikes?\b|\bbomb|\bshell(?:ing|ed|s)\b"
+    r"|\bmissile|\brockets?\b|\bdrones?\b|\bwarplane",
+    re.I,
+)
+BOMBARDMENT_ZH_RE = re.compile("空襲|轟炸|[砲炮]擊")
+# Sent only with the candidates that need it. Extra rules in the shared prompt
+# cost model-selected locations on every candidate
+# (docs/investigations/GLOBAL_EVENTS_PROMPT_V4_EVAL.md).
+CELEBRATORY_FIRE_NOTE = (
+    "aerial firing、celebratory gunfire 是對空鳴槍（民眾朝天開槍），不是空襲或砲擊；"
+    "標題與摘要都照此翻譯。"
+)
+
+
+def is_celebratory_fire_only(documents: Iterable[dict[str, Any]]) -> bool:
+    """The headlines report shots into the air and no actual bombardment."""
+    titles = " ".join(document.get("title") or "" for document in documents)
+    return bool(CELEBRATORY_FIRE_RE.search(titles)) and not BOMBARDMENT_RE.search(
+        titles
+    )
 STAGE1_RUN_SCHEMA_VERSION = "global-events-stage1-shadow/v3"
 TRADITIONALIZATION_POLICY_VERSION = "opencc-1.4.2-s2tw-single-pass-2026-09-03.1"
 
@@ -930,6 +959,55 @@ def batch_country_anchors(batch: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return anchors
 
 
+def headline_place_evidence_ids(
+    location_evidence: Iterable[dict[str, Any]], documents: list[dict[str, Any]]
+) -> set[str]:
+    """Places to keep when a headline names its city; empty when it names none.
+
+    GDELT geocodes every place-like string in an article body, including
+    people's names and districts that exist elsewhere. Another country the
+    headline names stays too; the city's own country would only repeat it.
+    """
+    headlines = {
+        document["url"]: gazetteer_key(
+            HEADLINE_SEPARATOR_RE.split(document.get("title") or "", 1)[0]
+        )
+        for document in documents
+    }
+    matched: dict[str, tuple[str, dict[str, Any]]] = {}
+    for evidence in location_evidence:
+        if evidence.get("location_type") not in GKG_LOCATION_KINDS:
+            continue
+        key = gazetteer_key(str(evidence.get("name") or "").split(",", 1)[0])
+        if len(key) < GAZETTEER_MIN_NAME_LENGTH or key in GAZETTEER_STOP_NAMES:
+            continue
+        if re.search(
+            rf"(?<![0-9a-z]){re.escape(key)}(?![0-9a-z])",
+            headlines.get(evidence["source_url"], ""),
+        ):
+            matched[evidence["evidence_id"]] = (key, evidence)
+    # "York" inside a headline's "New York" is not a second city.
+    names = {key for key, _ in matched.values()}
+    kept = {
+        evidence_id: evidence
+        for evidence_id, (key, evidence) in matched.items()
+        if not any(key != other and key in other for other in names)
+    }
+    city_countries = {
+        evidence.get("country_code")
+        for evidence in kept.values()
+        if evidence["location_type"] != 1
+    }
+    if not city_countries:
+        return set()
+    return {
+        evidence_id
+        for evidence_id, evidence in kept.items()
+        if evidence["location_type"] != 1
+        or evidence.get("country_code") not in city_countries
+    }
+
+
 def headline_gazetteer_places(
     documents: list[dict[str, Any]],
     source_urls: list[str],
@@ -1027,6 +1105,9 @@ def candidate_display_records(
         # that picked only the bare "Congo" point falls through to the
         # metadata fallback (which then carries the DRC evidence).
         ambiguous_congo_ids = ambiguous_congo_evidence_ids(evidence_by_id.values())
+        headline_place_ids = headline_place_evidence_ids(
+            evidence_by_id.values(), documents
+        )
         places = []
         seen_places = set()
         selected_place_found = False
@@ -1042,6 +1123,8 @@ def candidate_display_records(
                 True,
             )
             for evidence_id in evidence_by_id
+            # A headline that names its city outranks every other mention.
+            if not headline_place_ids or evidence_id in headline_place_ids
         ]
         for selection, is_fallback in location_selections:
             # Prefer usable model-selected evidence. Without one, source metadata
@@ -1570,6 +1653,12 @@ def validate_stage1(
                         {"candidate_id": item["candidate_id"], "field": field}
                     )
                 item[field] = normalized
+            if is_celebratory_fire_only(
+                candidate.get("representative_documents", [])
+            ) and BOMBARDMENT_ZH_RE.search(item["title_zh_tw"] + item["summary_zh_tw"]):
+                raise ValueError(
+                    "Stage1 title_zh_tw reports a bombardment the headline does not"
+                )
         except (KeyError, TypeError, ValueError) as exc:
             reject(item, str(exc))
             continue
@@ -2088,6 +2177,11 @@ class GlobalEventsCollector(BaseCollector):
                 "coverage": c["coverage"],
                 "impact_signals": c["routing_evidence"]["impact_signals"],
                 "location_evidence": c.get("location_evidence", []),
+                **(
+                    {"translation_note": CELEBRATORY_FIRE_NOTE}
+                    if is_celebratory_fire_only(c["representative_documents"])
+                    else {}
+                ),
             }
             for c in candidates
         ]
