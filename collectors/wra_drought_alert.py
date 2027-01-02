@@ -18,6 +18,11 @@
   - 與資料庫中最新一筆 source_hash 比對；相同 → no-op skip 整批
   - 不同 → 寫 current + history
 
+解除：
+  - 新公告沒再列出的地區（含「全部解除、清單是空的」）補寫一筆藍燈「正常」；
+    不補的話 0 筆不寫入，current 會一直留著舊燈號（2026-05-26 全部解除後發生過）
+  - 清單裡只要有一項解析不到，整輪算失敗、什麼都不寫（含 hash），不可當成解除
+
 不能標 LIVE：DataAge UI 顯示「採樣 X 天前」橘色。
 """
 from __future__ import annotations
@@ -46,6 +51,8 @@ TYPE_TO_LEVEL = {
     'type-4': ('橙燈', '#F58220'),
     'type-5': ('紅燈', '#E32636'),
 }
+# 未列出＝未發布（gis-platform mig 102 定義的第五級）
+LIFTED = {'alert_level': '藍燈', 'alert_label': '正常', 'alert_color': '#3399FF'}
 
 
 def _parse_roc_date(text: str) -> Optional[date]:
@@ -71,6 +78,8 @@ def _parse_drought_html(html: str) -> dict:
                 {'region_name', 'alert_level', 'alert_label', 'alert_color'},
                 ...
             ],
+            'has_list': bool  (頁面有燈號清單區塊；清單空＝全部解除，區塊不見＝改版)
+            'unparsed': int  (清單裡有內容但解析不到的項目數；> 0 時不可判斷解除)
             'source_hash': str  (canonical-JSON SHA256，只 hash 結構化內容；
                                  頁面 ViewState 等動態欄位不影響 hash)
         }
@@ -87,15 +96,21 @@ def _parse_drought_html(html: str) -> dict:
 
     # 各區燈號
     alerts = []
+    unparsed = 0
     info_list = soup.find('div', class_='info-list')
     if info_list:
-        for li in info_list.find_all('li'):
+        items = info_list.find_all('li')
+        if not items and info_list.get_text(strip=True):
+            unparsed = 1  # 沒有 li 卻有文字：不是空清單，是版面改了
+        for li in items:
             locate = li.find('div', class_='locate')
             current = li.find('div', class_='current')
-            if not locate or not current:
+            # 臺／台 統一成「台」：region_name 是 current 的主鍵，寫法一變會留下新舊兩列
+            region_name = locate.get_text(strip=True).replace('臺', '台') if locate else ''
+            if not region_name or not current:
+                unparsed += 1
                 continue
 
-            region_name = locate.get_text(strip=True)
             alert_label = current.get_text(strip=True)
             type_class = next(
                 (c for c in current.get('class', []) if c.startswith('type-')),
@@ -129,6 +144,8 @@ def _parse_drought_html(html: str) -> dict:
     return {
         'published_date': published_date,
         'alerts': alerts,
+        'has_list': bool(info_list and info_list.find('ul')),
+        'unparsed': unparsed,
         'source_hash': source_hash,
     }
 
@@ -176,9 +193,32 @@ class WraDroughtAlertCollector(BaseCollector):
             logger.warning(f"[{self.name}] 讀取既有 hash 失敗（將正常寫入）: {e}")
             return None
 
+    def _lifted_regions(self, parsed: dict) -> list[str]:
+        """current 裡還亮燈、但這份較新公告已不再列出的地區。
+
+        缺公告日或清單區塊（改版、錯誤頁）不判斷，避免把抓壞當成解除。
+        查詢失敗直接往外拋：這輪若只寫新 hash，之後會被當成未變動而永遠補不到。
+        """
+        if not self.supabase_writer or not parsed['published_date'] or not parsed['has_list']:
+            return []
+        listed = {a['region_name'] for a in parsed['alerts']}
+        with self.supabase_writer.with_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT region_name FROM public.drought_alert_current "
+                    "WHERE alert_level <> %s AND published_date < %s ORDER BY region_name LIMIT 100",
+                    (LIFTED['alert_level'], parsed['published_date']),
+                )
+                return [r[0] for r in cur.fetchall() if r[0] not in listed]
+
     def collect(self) -> dict:
         html = self._fetch_html()
         parsed = _parse_drought_html(html)
+        if parsed['unparsed']:
+            # 在任何寫入之前就失敗：不寫燈號也不寫 hash，修好解析後下一輪會重新處理
+            raise ValueError(
+                f"水情燈號清單有 {parsed['unparsed']} 項解析不到（已解析 {len(parsed['alerts'])} 項），頁面可能改版"
+            )
 
         existing_hash = self._check_existing_hash()
         unchanged = existing_hash and existing_hash == parsed['source_hash']
@@ -191,7 +231,8 @@ class WraDroughtAlertCollector(BaseCollector):
 
         records = []
         if not unchanged:
-            for a in parsed['alerts']:
+            lifted = [{'region_name': r, **LIFTED} for r in self._lifted_regions(parsed)]
+            for a in parsed['alerts'] + lifted:
                 records.append({
                     'region_name': a['region_name'],
                     'alert_level': a['alert_level'],
